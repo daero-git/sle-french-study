@@ -130,7 +130,7 @@ window.addEventListener('focus',()=>{ if(SYNC.on) syncNow(); });
 })();
 if(gistTok()&&window.fetch) syncStart('gist');
 // ---------- Install as an app (phone home screen / desktop) + offline ----------
-const PWA={prompt:null, standalone:()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,
+const PWA={prompt:null, standalone:()=>!!(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true,
   ios:()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)};
 window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); PWA.prompt=e; const b=document.getElementById('pwaInst'); if(b) b.hidden=false; });
 window.addEventListener('appinstalled',()=>{ PWA.prompt=null; toast('📲 Installed. Open it from your home screen or apps.'); });
