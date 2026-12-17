@@ -69,22 +69,60 @@ function mergeS(a,b){
   if(a.game||b.game){ const g=JSON.parse(JSON.stringify(a.game||b.game)); if(a.game&&b.game) for(const t of ['reading','written']) g.rank[t]=RANKS.indexOf(a.game.rank[t])>=RANKS.indexOf(b.game.rank[t])?a.game.rank[t]:b.game.rank[t]; o.game=g; }
   return o;
 }
-// ---------- Sync (only when the app is served from the NAS with sync.php; offline file:// use is unchanged) ----------
-const SYNC={on:false,msg:'',ver:null,timer:null,busy:false};
-function syncSoon(){ clearTimeout(SYNC.timer); SYNC.timer=setTimeout(syncNow,4000); }
-async function syncNow(){
-  if(SYNC.busy){syncSoon();return;} SYNC.busy=true;
-  try{
-    const g=await fetch('sync.php',{cache:'no-store'}); if(!g.ok) throw new Error('get '+g.status);
-    const j=await g.json(); const merged=mergeS(S,j.data||{});
-    const p=await fetch('sync.php',{method:'PUT',headers:{'Content-Type':'application/json','X-Base-Version':String(j.version||0)},body:JSON.stringify(merged)});
-    if(p.status===409){SYNC.busy=false;return syncNow();} if(!p.ok) throw new Error('put '+p.status);
-    const changed=JSON.stringify(merged)!==JSON.stringify(S); S=merged; localStorage.setItem(KEY,JSON.stringify(S));
-    SYNC.msg='☁ Synced '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); if(changed&&view!=='quiz'&&!document.getElementById('lk')) render();
-  }catch(e){ SYNC.msg='☁ Sync failed: offline? Progress is kept on this device and syncs later.'; }
-  SYNC.busy=false; const el=document.getElementById('syncst'); if(el) el.textContent=SYNC.msg;
+// ---------- Sync ----------
+// Two ways to share progress between devices:
+//  • GitHub Gist: works anywhere (GitHub Pages, the emailed single file, file://). Each device stores a GitHub token
+//    that can only edit gists (localStorage 'sleGistToken'); progress goes in a secret gist, file sle-progress.json.
+//  • NAS: when served from the NAS with sync.php (home network only). Used only if no gist token is set.
+// Both merge with mergeS, so studying on two devices before a sync loses nothing.
+const SYNC={on:false,kind:null,msg:'',timer:null,busy:false};
+const GIST_FILE='sle-progress.json', GIST_DESC='SLE French Study progress (sync, private)';
+const gistTok=()=>localStorage.getItem('sleGistToken')||'';
+function gh(path,opt){opt=opt||{}; return fetch('https://api.github.com'+path,{method:opt.method||'GET',cache:'no-store',body:opt.body,
+  headers:Object.assign({'Authorization':'Bearer '+gistTok(),'Accept':'application/vnd.github+json'},opt.body?{'Content-Type':'application/json'}:{})});}
+async function ghErr(r,what){ let m=''; try{m=(await r.json()).message||'';}catch(e){}
+  if(r.status===401) return new Error('GitHub rejected the token (expired or mistyped?)');
+  if(r.status===403||r.status===404&&what==='list') return new Error('the token is missing the “gist” permission');
+  return new Error(what+' '+r.status+(m?': '+m:'')); }
+// Find this account's progress gist, or create it from this device's progress.
+async function gistFind(){
+  for(let page=1;page<=10;page++){ const r=await gh('/gists?per_page=100&page='+page); if(!r.ok) throw await ghErr(r,'list');
+    const L=await r.json(); const g=L.find(x=>x.files&&x.files[GIST_FILE]); if(g) return g.id; if(L.length<100) break; }
+  const r=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify(S)}}})});
+  if(!r.ok) throw await ghErr(r,'create'); return (await r.json()).id;
 }
-if(/^https?:/.test(location.protocol)&&window.fetch) fetch('sync.php',{method:'HEAD',cache:'no-store'}).then(r=>{ if(r.ok){SYNC.on=true;syncNow();window.addEventListener('focus',()=>syncNow());} }).catch(()=>{});
+async function gistPull(){
+  let id=localStorage.getItem('sleGistId'); if(!id){ id=await gistFind(); localStorage.setItem('sleGistId',id); }
+  const r=await gh('/gists/'+id); if(r.status===404){ localStorage.removeItem('sleGistId'); return gistPull(); } if(!r.ok) throw await ghErr(r,'get');
+  const f=(await r.json()).files[GIST_FILE]; if(!f) return {id,data:{}};
+  let txt=f.content; if(f.truncated){ const rr=await fetch(f.raw_url,{cache:'no-store'}); if(!rr.ok) throw new Error('raw '+rr.status); txt=await rr.text(); }
+  return {id,data:txt?JSON.parse(txt):{}};
+}
+async function gistPush(id,data){ const r=await gh('/gists/'+id,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify(data)}}})}); if(!r.ok) throw await ghErr(r,'save'); }
+async function nasSync(){
+  const g=await fetch('sync.php',{cache:'no-store'}); if(!g.ok) throw new Error('get '+g.status);
+  const j=await g.json(); const merged=mergeS(S,j.data||{});
+  const p=await fetch('sync.php',{method:'PUT',headers:{'Content-Type':'application/json','X-Base-Version':String(j.version||0)},body:JSON.stringify(merged)});
+  if(p.status===409) return nasSync(); if(!p.ok) throw new Error('put '+p.status); return merged;
+}
+function syncSoon(){ clearTimeout(SYNC.timer); SYNC.timer=setTimeout(syncNow,4000); }
+function syncShow(){ for(const id of ['syncst','syncst2']){ const el=document.getElementById(id); if(el) el.textContent=SYNC.msg; } }
+async function syncNow(){
+  if(!SYNC.on) return; if(SYNC.busy){syncSoon();return;} SYNC.busy=true;
+  try{
+    let merged;
+    if(SYNC.kind==='gist'){ const {id,data}=await gistPull(); merged=mergeS(S,data); if(JSON.stringify(merged)!==JSON.stringify(data)) await gistPush(id,merged); }
+    else merged=await nasSync();
+    const changed=JSON.stringify(merged)!==JSON.stringify(S); S=merged; localStorage.setItem(KEY,JSON.stringify(S));
+    SYNC.err=null; SYNC.msg='☁ Synced '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    if(changed&&view!=='quiz'&&!document.getElementById('lk')) render();
+  }catch(e){ SYNC.err=e; SYNC.msg=/token|permission/.test(e.message)?'☁ Sync stopped: '+e.message+'. Fix it under History.':'☁ Sync failed (offline?). Progress is kept on this device and syncs later.'; }
+  SYNC.busy=false; syncShow(); return !SYNC.err;
+}
+function syncStart(kind){ SYNC.on=true; SYNC.kind=kind; syncNow(); }
+window.addEventListener('focus',()=>{ if(SYNC.on) syncNow(); });
+if(gistTok()&&window.fetch) syncStart('gist');
+else if(/^https?:/.test(location.protocol)&&window.fetch) fetch('sync.php',{method:'HEAD',cache:'no-store'}).then(r=>{ if(r.ok&&!SYNC.on) syncStart('nas'); }).catch(()=>{});
 function record(id,choice,ok,extra){(S.ans[id]=S.ans[id]||[]).push(Object.assign({t:Date.now(),c:choice,ok},extra||{}));save();}
 function hist(id){return S.ans[id]||[];}
 // Spaced review: a missed question comes back after 1 day, then 3, 7 and 21 days. Each correct answer given
@@ -1028,15 +1066,45 @@ function history(){
   const rows=S.exams.slice().reverse().map(e=>`<tr><td>${new Date(e.t).toLocaleString()}</td><td>${esc(e.title)}</td><td><b>${e.score}/${e.total}</b> (${pct(e.score/e.total)}%)</td><td>${esc(e.level)}</td><td>${Math.round(e.sec/60)} min</td></tr>`).join('');
   const nAns=Object.values(S.ans).reduce((s,h)=>s+h.length,0);
   $app.innerHTML=`<div class="card"><h2>Timed test history</h2>${rows?`<table><tr><th>Date</th><th>Test</th><th>Score</th><th>Level</th><th>Time</th></tr>${rows}</table>`:'<p class="muted">No timed tests yet.</p>'}</div>
-  <div class="card"><h2>Your data</h2><p class="small">${nAns} answers recorded. ${SYNC.on?'':'Progress is saved only in this browser. Export it to back it up or move it to another computer.'}</p>
-  <p class="small">${SYNC.on?'☁ This copy syncs with the NAS automatically (laptop and phone share progress).':'Import <b>merges</b> a backup into this browser, so nothing is lost. Use it to combine progress from two devices.'} ${S.lastBackup?'Last backup: '+new Date(S.lastBackup).toLocaleDateString()+'.':'No backup yet.'}</p>
+  ${syncCard()}
+  <div class="card"><h2>Your data</h2><p class="small">${nAns} answers recorded. ${SYNC.on?'':'Without sync, progress is saved only in this browser. Export it to back it up or move it to another computer.'}</p>
+  <p class="small">Import <b>merges</b> a backup into this browser, so nothing is lost. ${S.lastBackup?'Last backup: '+new Date(S.lastBackup).toLocaleDateString()+'.':'No backup yet.'}</p>
   <button class="btn" id="ex">Export progress</button><button class="btn secondary" id="im">Import (merge)</button><button class="btn secondary" id="rs" style="margin-left:24px">Reset everything</button><input type="file" id="f" accept=".json" hidden></div>
   ${flagsHTML()}`;
   document.getElementById('ex').onclick=()=>{exportProgress();history();};
-  bindFlags();
+  bindFlags(); bindSync();
   document.getElementById('im').onclick=()=>document.getElementById('f').click();
   document.getElementById('f').onchange=e=>{const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.ans)throw 0;S=mergeS(S,d);S.exams=S.exams||[];S.words=S.words||[];S.flags=S.flags||{};S.del=S.del||{};save();updNav();alert('Merged into this browser.');go('history');}catch(x){alert('That file is not a valid progress export.');}};r.readAsText(e.target.files[0]);};
   document.getElementById('rs').onclick=()=>{if(confirm('Erase ALL progress and history? (Export first if unsure.)')){S={ans:{},exams:[],words:[],flags:{},del:{},resetAt:Date.now()};save();updNav();go('home');}};
+}
+
+function syncCard(){
+  const tokUrl='https://github.com/settings/tokens/new?scopes=gist&description='+encodeURIComponent('SLE French Study sync');
+  if(SYNC.kind==='gist') return `<div class="card"><h2>☁ Sync between devices</h2>
+   <p class="small">On. Progress saves to a secret gist on your GitHub account a few seconds after each answer, and whenever you come back to this tab. <span id="syncst2" class="muted">${esc(SYNC.msg||'')}</span></p>
+   <p class="small">To add another device, open the app there, go to History, and paste the same token.</p>
+   <button class="btn" id="synow">Sync now</button><button class="btn secondary" id="syoff">Turn off on this device</button></div>`;
+  return `<div class="card"><h2>☁ Sync between devices</h2>
+   ${SYNC.kind==='nas'?'<p class="small">This copy already syncs with the NAS (home network only). GitHub sync works anywhere and replaces it on this device.</p>':''}
+   <p class="small">Keeps your progress the same on every computer and phone, using a secret gist on your GitHub account. Set it up once on each device:</p>
+   <ol class="small"><li><a href="${tokUrl}" target="_blank" rel="noopener">Create a GitHub token</a> (signed in to GitHub). Only the <b>gist</b> box should be ticked. Pick an expiry (or “No expiration”), then <b>Generate token</b> and copy it. Keep it in your password manager for your other devices.</li>
+   <li>Paste it here and press Connect. The first device creates the gist; the others find it and merge.</li></ol>
+   <p class="small muted">The token stays in this browser only. It can read and write your gists, nothing else: no code, repos or settings.</p>
+   <div class="row"><input type="password" id="sytok" placeholder="ghp_… or github_pat_…" autocomplete="off" style="flex:1;min-width:220px;padding:6px"><button class="btn" id="syon">Connect</button></div>
+   <p class="small" id="symsg"></p></div>`;
+}
+function bindSync(){
+  const on=(id,f)=>{const e=document.getElementById(id); if(e) e.onclick=f;};
+  on('synow',async()=>{ SYNC.msg='☁ Syncing…'; syncShow(); await syncNow(); });
+  on('syoff',()=>{ if(!confirm('Stop syncing on this device? Progress already here stays, and the gist keeps its copy.'))return;
+    localStorage.removeItem('sleGistToken'); localStorage.removeItem('sleGistId'); SYNC.on=false; SYNC.kind=null; SYNC.msg=''; history(); });
+  on('syon',async()=>{ const t=document.getElementById('sytok').value.trim(), m=document.getElementById('symsg');
+    if(!/^(ghp_|github_pat_|gho_)\w{20,}/.test(t)){ m.textContent='That doesn’t look like a GitHub token (it starts with ghp_ or github_pat_).'; return; }
+    localStorage.setItem('sleGistToken',t); localStorage.removeItem('sleGistId'); m.textContent='Connecting…';
+    SYNC.on=true; SYNC.kind='gist'; const ok=await syncNow();
+    if(ok){ alert('Sync is on. Your progress on this device was merged with the copy on GitHub.'); history(); }
+    else { const why=SYNC.err?SYNC.err.message:'unknown error'; localStorage.removeItem('sleGistToken'); localStorage.removeItem('sleGistId'); SYNC.on=false; SYNC.kind=null; SYNC.msg='';
+      m.textContent='Couldn’t connect: '+why+'. Nothing was changed.'; } });
 }
 
 // ---------- Quiz engine ----------
