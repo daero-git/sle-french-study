@@ -64,6 +64,7 @@ function mergeS(a,b){
   for(const K of ['vs','vv']) if(a[K]||b[K]){ const A=a[K]||{}, B=b[K]||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const m=o[K]={...nw,w:{...(B.w||{})}}; for(const [k,r] of Object.entries(A.w||{})) if(!m.w[k]||(r.t||0)>=(m.w[k].t||0)) m.w[k]=r;
     m.days={...(B.days||{})}; for(const [k,n] of Object.entries(A.days||{})) m.days[k]=Math.max(n,m.days[k]||0); m.en={...(B.en||{}),...(A.en||{})}; m.aen={...(B.aen||{}),...(A.aen||{})}; }
   if(a.na||b.na) o.na=(a.na&&b.na)?((a.na.t||0)>=(b.na.t||0)?a.na:b.na):(a.na||b.na);
+  if(a.sess||b.sess){ const A=a.sess||{}, B=b.sess||{}; o.sess=A.day===B.day?{day:A.day,done:{...(B.done||{}),...(A.done||{})}}:((A.day||'')>(B.day||'')?A:B); }
   o.lookups=[...new Set([...(a.lookups||[]),...(b.lookups||[])])].slice(0,60);
   o.lastBackup=Math.max(a.lastBackup||0,b.lastBackup||0)||undefined;
   if(a.game||b.game){ const g=JSON.parse(JSON.stringify(a.game||b.game)); if(a.game&&b.game) for(const t of ['reading','written']) g.rank[t]=RANKS.indexOf(a.game.rank[t])>=RANKS.indexOf(b.game.rank[t])?a.game.rank[t]:b.game.rank[t]; o.game=g; }
@@ -121,7 +122,19 @@ async function syncNow(){
 }
 function syncStart(kind){ SYNC.on=true; SYNC.kind=kind; syncNow(); }
 window.addEventListener('focus',()=>{ if(SYNC.on) syncNow(); });
+// A setup link from another device ("Add a device" QR code): #sync=<token>. The # part never reaches any server.
+(function(){ const m=location.hash.match(/^#sync=([\w-]{20,})$/); if(!m) return;
+  try{ window.history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  if(gistTok()===m[1]) return;
+  if(confirm('Turn on progress sync on this device?\n\nYour progress here will be merged with your other devices.')){ localStorage.setItem('sleGistToken',m[1]); localStorage.removeItem('sleGistId'); setTimeout(()=>alert('Sync is on. It merges in the background; see History → Sync & devices.'),300); }
+})();
 if(gistTok()&&window.fetch) syncStart('gist');
+// ---------- Install as an app (phone home screen / desktop) + offline ----------
+const PWA={prompt:null, standalone:()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true,
+  ios:()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)};
+window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); PWA.prompt=e; const b=document.getElementById('pwaInst'); if(b) b.hidden=false; });
+window.addEventListener('appinstalled',()=>{ PWA.prompt=null; toast('📲 Installed. Open it from your home screen or apps.'); });
+if('serviceWorker' in navigator&&location.protocol==='https:') window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 else if(/^https?:/.test(location.protocol)&&window.fetch) fetch('sync.php',{method:'HEAD',cache:'no-store'}).then(r=>{ if(r.ok&&!SYNC.on) syncStart('nas'); }).catch(()=>{});
 function record(id,choice,ok,extra){(S.ans[id]=S.ans[id]||[]).push(Object.assign({t:Date.now(),c:choice,ok},extra||{}));save();}
 function hist(id){return S.ans[id]||[];}
@@ -944,14 +957,14 @@ function home(){
       ${lastExam?`<p class="small">Last timed test: <b>${lastExam.score}/${lastExam.total}</b> → ${esc(lastExam.level)} <span class="muted">(${new Date(lastExam.t).toLocaleDateString()})</span></p>`:''}
       <div class="row" style="margin-top:12px"><button class="btn" data-smart="${test}">Smart practice (15)</button>${due?`<button class="btn secondary" data-due="${test}">Review ${due} mistake${due>1?'s':''}</button>`:''}</div></div>`;
   };
-  $app.innerHTML=`${progressCard()}${typeof focusCard==='function'?focusCard():''}${todayCard()}${questCard()}<div class="grid">${card('reading')}${card('written')}</div>
+  $app.innerHTML=`${sessCard()}${progressCard()}${typeof focusCard==='function'?focusCard():''}${todayCard()}${questCard()}<div class="grid">${card('reading')}${card('written')}</div>
   <div class="card small"><h2>How to use this</h2>
   <ol><li><b>Baseline:</b> take the official PSC Level Tests under <i>Timed tests</i> (60 min reading, 45 min written). They give a level using the PSC's own table. Only the first attempt is a true measure, because after that you'll remember the answers.</li>
   <li><b>Daily:</b> use <i>Smart practice</i>. It mixes questions you haven't seen, questions you missed, and your weakest topics. Every mistake shows why the right answer is right, why yours is wrong, and the relevant rule card.</li>
   <li><b>Mistakes</b> keep coming back until you get them right twice in a row.</li>
   <li><b>Exam rehearsal:</b> the simulated tests use the real-test format and are scored against the official SLE score bands.</li></ol>
   <p class="muted">The real tests are entirely in French: emails, memos, bulletins, report and research excerpts. Reading = fill-in-the-blank + questions about the text (50 scored, 90 min, C = 38+). Written = fill-in-the-blank + error identification (55 scored, 90 min, B = 31+, C = 43+). Each also has 10 unscored pilot questions. The original questions here are all in French to match. PSC sample levels marked "est." are estimates.</p></div>`;
-  bindToday(); bindQuest(); bindProgress(); if(typeof bindFocus==='function') bindFocus();
+  bindToday(); bindQuest(); bindProgress(); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; } if(typeof bindFocus==='function') bindFocus();
   $app.querySelectorAll('[data-smart]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.smart,15),'practice','Smart practice'));
   $app.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>startQuiz(shuffle(BANK.filter(q=>q.test===b.dataset.due&&isDue(q.id)).map(q=>q.id)),'practice','Mistake review'));
   $app.querySelectorAll('[data-topic]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.test&&q.topic===b.dataset.topic,10),'practice','Drill: '+topicName(b.dataset.topic)));
@@ -1078,27 +1091,47 @@ function history(){
   document.getElementById('rs').onclick=()=>{if(confirm('Erase ALL progress and history? (Export first if unsure.)')){S={ans:{},exams:[],words:[],flags:{},del:{},resetAt:Date.now()};save();updNav();go('home');}};
 }
 
+function installHTML(){
+  if(PWA.standalone()) return '<p class="small">📲 You\'re using the installed app. It works offline; sync catches up when you\'re back online.</p>';
+  if(location.protocol!=='https:') return '<p class="small muted">📲 To install it as an app on a phone, open the online version: daero-git.github.io/sle-french-study</p>';
+  return `<p class="small"><b>📲 Install as an app</b> (own icon, full screen, works offline):</p>
+   <button class="btn secondary" id="pwaInst" ${PWA.prompt?'':'hidden'}>📲 Install app</button>
+   ${PWA.ios()?'<p class="small">On iPhone / iPad: open this page in <b>Safari</b>, tap <b>Share</b> (□↑), then <b>Add to Home Screen</b>.</p>':`<p class="small muted" ${PWA.prompt?'hidden':''}>If no Install button shows: in Chrome or Brave, open the ⋮ menu → <b>Add to Home screen</b> / <b>Install app</b>. On iPhone, use Safari → Share → Add to Home Screen.</p>`}`;
+}
 function syncCard(){
   const tokUrl='https://github.com/settings/tokens/new?scopes=gist&description='+encodeURIComponent('SLE French Study sync');
-  if(SYNC.kind==='gist') return `<div class="card"><h2>☁ Sync between devices</h2>
-   <p class="small">On. Progress saves to a secret gist on your GitHub account a few seconds after each answer, and whenever you come back to this tab. <span id="syncst2" class="muted">${esc(SYNC.msg||'')}</span></p>
-   <p class="small">To add another device, open the app there, go to History, and paste the same token.</p>
-   <button class="btn" id="synow">Sync now</button><button class="btn secondary" id="syoff">Turn off on this device</button></div>`;
-  return `<div class="card"><h2>☁ Sync between devices</h2>
+  if(SYNC.kind==='gist') return `<div class="card"><h2>☁ Sync & devices</h2>
+   <p class="small">Sync is on. Progress saves to a secret gist on your GitHub account a few seconds after each answer, and whenever you come back to this tab. <span id="syncst2" class="muted">${esc(SYNC.msg||'')}</span></p>
+   <div class="row"><button class="btn" id="synow">Sync now</button><button class="btn secondary" id="syadd">📱 Add a device</button><button class="btn secondary" id="syoff">Turn off on this device</button></div>
+   <div id="syqr"></div>${installHTML()}</div>`;
+  return `<div class="card"><h2>☁ Sync & devices</h2>
    ${SYNC.kind==='nas'?'<p class="small">This copy already syncs with the NAS (home network only). GitHub sync works anywhere and replaces it on this device.</p>':''}
-   <p class="small">Keeps your progress the same on every computer and phone, using a secret gist on your GitHub account. Set it up once on each device:</p>
-   <ol class="small"><li><a href="${tokUrl}" target="_blank" rel="noopener">Create a GitHub token</a> (signed in to GitHub). Only the <b>gist</b> box should be ticked. Pick an expiry (or “No expiration”), then <b>Generate token</b> and copy it. Keep it in your password manager for your other devices.</li>
-   <li>Paste it here and press Connect. The first device creates the gist; the others find it and merge.</li></ol>
-   <p class="small muted">The token stays in this browser only. It can read and write your gists, nothing else: no code, repos or settings.</p>
-   <div class="row"><input type="password" id="sytok" placeholder="ghp_… or github_pat_…" autocomplete="off" style="flex:1;min-width:220px;padding:6px"><button class="btn" id="syon">Connect</button></div>
-   <p class="small" id="symsg"></p></div>`;
+   <p class="small">Keeps your progress the same on every computer and phone, using a secret gist on your GitHub account. Set it up once:</p>
+   <ol class="small"><li><a href="${tokUrl}" target="_blank" rel="noopener">Create a GitHub token</a> (signed in to GitHub). Only the <b>gist</b> box should be ticked. Pick an expiry (or “No expiration”), then <b>Generate token</b> and copy it. Keep it in your password manager.</li>
+   <li>Paste it here and press Connect. The first device creates the gist; the others find it and merge.</li>
+   <li>To add a phone afterwards, press <b>📱 Add a device</b> on a connected computer and scan the QR code.</li></ol>
+   <p class="small muted">The token stays in this browser only. It can read and write your gists, nothing else: no code, repos or settings. You can paste a setup link here instead of a token.</p>
+   <div class="row"><input type="password" id="sytok" placeholder="ghp_… or github_pat_… (or a setup link)" autocomplete="off" style="flex:1;min-width:220px;padding:6px"><button class="btn" id="syon">Connect</button></div>
+   <p class="small" id="symsg"></p>${installHTML()}</div>`;
 }
 function bindSync(){
   const on=(id,f)=>{const e=document.getElementById(id); if(e) e.onclick=f;};
+  on('pwaInst',async()=>{ if(!PWA.prompt)return; PWA.prompt.prompt(); await PWA.prompt.userChoice.catch(()=>{}); PWA.prompt=null; history(); });
+  on('syadd',()=>{ const box=document.getElementById('syqr'); if(box.innerHTML){ box.innerHTML=''; return; }
+    const base=location.protocol==='https:'?location.origin+location.pathname:'https://daero-git.github.io/sle-french-study/';
+    const link=base+'#sync='+gistTok();
+    let img=''; if(window.qrcode){ const q=qrcode(0,'M'); q.addData(link); q.make(); img=q.createSvgTag({cellSize:5,margin:4,scalable:false}); }
+    box.innerHTML=`<div class="card" style="margin-top:12px;background:#fff;color:#111;text-align:center"><div style="display:inline-block;background:#fff">${img}</div>
+      <p class="small" style="color:#111">Scan this with the phone's camera and open the link. It opens the app and turns sync on there.<br><b>This code contains your token: don't screenshot or share it.</b></p>
+      <p class="small" style="color:#111">iPhone: Safari and the home-screen app keep separate data. Add the app to the home screen first, open it, then paste the setup link into its Connect box (<button class="chip" id="sycopy">Copy setup link</button>, then AirDrop or paste it).</p>
+      <button class="btn secondary" id="syhide">Hide</button></div>`;
+    document.getElementById('syhide').onclick=()=>{box.innerHTML='';};
+    document.getElementById('sycopy').onclick=async()=>{ try{ await navigator.clipboard.writeText(link); toast('Setup link copied'); }catch(e){ prompt('Copy this setup link:',link); } };
+    setTimeout(()=>{ if(document.getElementById('syhide')) box.innerHTML=''; },120000); });
   on('synow',async()=>{ SYNC.msg='☁ Syncing…'; syncShow(); await syncNow(); });
   on('syoff',()=>{ if(!confirm('Stop syncing on this device? Progress already here stays, and the gist keeps its copy.'))return;
     localStorage.removeItem('sleGistToken'); localStorage.removeItem('sleGistId'); SYNC.on=false; SYNC.kind=null; SYNC.msg=''; history(); });
-  on('syon',async()=>{ const t=document.getElementById('sytok').value.trim(), m=document.getElementById('symsg');
+  on('syon',async()=>{ let t=document.getElementById('sytok').value.trim(); const m=document.getElementById('symsg'); const lk=t.match(/#sync=([\w-]{20,})/); if(lk) t=lk[1];
     if(!/^(ghp_|github_pat_|gho_)\w{20,}/.test(t)){ m.textContent='That doesn’t look like a GitHub token (it starts with ghp_ or github_pat_).'; return; }
     localStorage.setItem('sleGistToken',t); localStorage.removeItem('sleGistId'); m.textContent='Connecting…';
     SYNC.on=true; SYNC.kind='gist'; const ok=await syncNow();
@@ -1197,10 +1230,14 @@ function renderResults(){
     h+=`<div class="stat">${r.score} / ${r.total} <span class="muted" style="font-size:18px">(${pct(r.score/r.total)}%)</span></div><p>Level: <b>${esc(r.level)}</b> <span class="muted small">${quiz.opt.kind==='psc'?'(PSC level-test table)':'(official SLE score bands, approximate)'}. Your goal is ${goal}.</span></p><p class="small muted">Time used: ${Math.round((Date.now()-quiz.t0)/60000)} min</p>`;}
   else h+=`<div class="stat">${ok} / ${ids.length}</div>`;
   if(Object.keys(tp).length)h+=`<h3>Missed by topic</h3><p>${Object.entries(tp).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="pill">${esc(topicName(k))}: ${v}</span>`).join(' ')}</p>`;
-  h+=`<div class="row" style="margin-top:10px">${wrong.length?`<button class="btn" id="retry">Retry the ${wrong.length} missed now</button>`:''}<button class="btn secondary" id="home">Dashboard</button></div></div>`;
+  if(quiz.opt.sess&&ids.length) sessDone(quiz.opt.sess);
+  const sLeft=quiz.opt.sess?sessInfo().filter(x=>!x.done):[];
+  if(quiz.opt.sess) h+=`<p class="small">${sLeft.length?`Today's session: next is ${sLeft[0].i} <b>${esc(sLeft[0].n)}</b>.`:'<b>✓ Today\'s session is done. Bien joué!</b>'}</p>`;
+  h+=`<div class="row" style="margin-top:10px">${sLeft.length?`<button class="btn" id="snext">▶ Next step</button>`:''}${wrong.length?`<button class="btn${sLeft.length?' secondary':''}" id="retry">Retry the ${wrong.length} missed now</button>`:''}<button class="btn secondary" id="home">Dashboard</button></div></div>`;
   if(ex&&wrong.length){h+=`<h2>Review your mistakes</h2>`+wrong.map(id=>{const q=byId[id];return `<div class="card" data-qid="${esc(id)}"><div class="row"><div>${pills(q)}</div><button class="chip" data-flag="${esc(id)}" style="margin-left:auto">${S.flags[id]?'🚩 Reported':'🚩'}</button></div>${q.passage?`<div class="passage">${renderPassage(q)}</div>`:''}<div class="qtext">${esc(q.q)}</div>${explainHTML(q,quiz.ch[id]||null)}</div>`;}).join('');}
   $app.innerHTML=h; wordify($app);
   $app.querySelectorAll('[data-flag]').forEach(b=>b.onclick=()=>{flagQ(byId[b.dataset.flag],quiz.ch[b.dataset.flag]);b.textContent=S.flags[b.dataset.flag]?'🚩 Reported':'🚩';});
+  const sn=document.getElementById('snext'); if(sn) sn.onclick=sessNext;
   const r=document.getElementById('retry');if(r)r.onclick=()=>startQuiz(shuffle(wrong),'practice','Retry missed');
   document.getElementById('home').onclick=()=>go('home');
 }
@@ -2192,6 +2229,30 @@ function vsDrill(){
 document.addEventListener('keydown',e=>{ if(view!=='words'||wbTab!=='practice'||!vsq||!vsq.res) return; if(e.key==='Enter'&&e.target.id!=='vsnext'){ const b=document.getElementById('vsnext'); if(b){ e.preventDefault(); b.click(); } } });
 function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCounts().due); }
 window.SLE_VS_TEST={vsOk,vsAdjs,vsSentence,vsSpec,vsQueueNew,vsCounts,vsAnswer,myNouns,enNoun,enAdj,vsStart,vsDay,vsLevel,vsMigrate,openVS,NA,S:()=>S,open:()=>{wbTab='practice'; go('words');},vvSentence,vvEnglish,vvQueue,vvConj,vvEn,mode:m=>{vsMode=m;},VV_T,vsDrill,vsView,vsq:()=>vsq}; // for headless tests
+
+// ===== ▶ Today's session: one button that walks through a 20–30 min mix =====
+const SESS_STEPS=[['mis','❌','Mistakes due','up to 10 to review'],['weak','🎯','Weak spot',''],['vocab','✍','Vocabulary / Spelling','cards due today'],['mix','🔀','Mixed practice','5 Reading + 5 Written, mostly new']];
+function sessState(){ const d=dayKey(Date.now()); if(!S.sess||S.sess.day!==d) S.sess={day:d,done:{}}; return S.sess; }
+function sessWeak(){ // weakest Written topic with enough answers; object pronouns until there's data
+  let best=null; for(const t of Object.keys(TOPICS)){ if(TOPICS[t].test==='reading'||t==='error-id') continue; const a=topicAcc(t); if(!a||a.n<8) continue; if(!best||a.p<best.p) best={t,p:a.p}; }
+  return best&&best.p<0.85?best.t:'pronouns'; }
+function sessInfo(){ const st=sessState(), due=BANK.filter(q=>isDue(q.id)).length, vd=vsDueCount(), wk=sessWeak();
+  return SESS_STEPS.map(([k,i,n,sub])=>{ let skip=false, extra=sub;
+    if(k==='mis'){ skip=!due; extra=due?`${Math.min(due,10)} to review`:'none due'; }
+    if(k==='weak') extra=topicName(wk)+' (8 questions)';
+    if(k==='vocab'){ skip=!vd; extra=vd?`${vd} card${vd>1?'s':''} due`:'nothing due'; }
+    return {k,i,n,extra,done:!!st.done[k]||skip,skip:skip&&!st.done[k]}; }); }
+function sessCard(){ const L=sessInfo(), left=L.filter(x=>!x.done), first=L.every(x=>!x.done||x.skip);
+  return `<div class="card today"><div class="row"><h2 style="margin:0;margin-right:auto">▶ Today's session</h2><span class="small muted">about 20–30 min</span></div>
+   <div class="row" style="margin:8px 0">${L.map((x,j)=>`<span class="chip${x.done?'':' on'}" style="cursor:default" title="${esc(x.extra)}">${x.done?'✓':j+1+'.'} ${x.i} ${esc(x.n)} <span class="muted">· ${esc(x.extra)}</span></span>`).join('')}</div>
+   ${left.length?`<button class="btn" id="sessgo">${first?'▶ Start today\'s session':`▶ Continue: ${left[0].i} ${esc(left[0].n)}`}</button> <span class="small muted">${left.length} step${left.length>1?'s':''} left</span>`:'<b>✓ Done for today. Bien joué!</b> <span class="small muted">Anything extra is a bonus: Smart practice below, or a Learn lesson.</span>'}</div>`; }
+function sessDone(k){ const st=sessState(); st.done[k]=Date.now(); save(); }
+function sessNext(){ const x=sessInfo().find(x=>!x.done); if(!x){ go('home'); return; }
+  if(x.k==='mis') startQuiz(shuffle(BANK.filter(q=>isDue(q.id)).map(q=>q.id)).slice(0,10),'practice','Today · Mistakes due',{sess:'mis'});
+  else if(x.k==='weak'){ const t=sessWeak(); startQuiz(smartPick(q=>q.test==='written'&&q.topic===t,8),'practice','Today · Weak spot: '+topicName(t),{sess:'weak'}); }
+  else if(x.k==='vocab'){ sessDone('vocab'); const m=vsDueCountM('n')?'n':'v', cc=vsWith(m,()=>vsCounts()); const lv=[1,2,3].find(l=>cc.dueL[l]+(l===3?cc.dueL[4]:0))||1; openVS(m,lv); toast('✍ Play through the cards due, then come back to the dashboard for the next step.'); }
+  else startQuiz(shuffle([...smartPick(q=>q.test==='reading',5),...smartPick(q=>q.test==='written',5)]),'practice','Today · Mixed practice',{sess:'mix'}); }
+const vsDueCountM=m=>vsWith(m,()=>vsCounts().due);
 
 // ===== 🎯 Tutor focus (Dashboard card) =====
 function vsAcc(last){ const H=[...Object.values(S.vs.w),...Object.values(S.vv.w)].flatMap(r=>(r.h||[]).filter((x,i,A)=>i===0||vsDay(A[i-1].t)!==vsDay(x.t))).sort((a,b)=>a.t-b.t).slice(-(last||30));
