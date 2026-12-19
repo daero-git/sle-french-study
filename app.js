@@ -378,7 +378,14 @@ function guideView(){
   $app.querySelectorAll('[data-grules]').forEach(b=>b.onclick=()=>{ rFocus=b.dataset.grules.split(','); refTab='rules'; reference(); window.scrollTo(0,0); });
 }
 // Rules: cheat sheet, sorted and tracked against proof (flashcards removed 2026-12-16)
-let rCat='all', rOpen=false, rSort='need', rFocus=null;
+let rCat='all', rOpen=false, rSort='need', rFocus=null, rQuiz=false;
+// Memory layer (2026-12-19): one-line hooks, letter tiles for the acronyms, small diagrams, a colour + icon per topic (rules_memory.js)
+const RM=window.SLE_RULE_MEM||{cats:{},rules:{}};
+const rmCat=c=>RM.cats[c]||['📌','--accent'];
+const rmTiles=m=>(m.tiles||[]).map(([g,T])=>`<div class="rmtiles">${g?`<div class="rmtg">${esc(g)}</div>`:''}<div class="rmtrow">${T.map(([L,w,e])=>`<div class="rmtile"><b>${esc(L)}</b><span>${esc(w)}</span><small>${esc(e)}</small></div>`).join('')}</div></div>`).join('');
+// The rule text, made scannable: each line a paragraph, « · » lists as bullet lists, traps (but / except / never) in red
+function rmAns(h){ return h.split(/<br\s*\/?>/).map(p=>{ const it=p.split(' · '); return it.length>=3?`<ul class="rmlist">${it.map(x=>`<li>${x.trim()}</li>`).join('')}</ul>`:`<p>${p}</p>`; }).join('')
+  .replace(/(<[^>]+>)|\b(but|except|Except|never|Never|Trap|Exceptions?|Only exception)\b/g,(m,tag,w)=>tag||`<span class="rmtrap">${w}</span>`); }
 const rCats=()=>[...new Set(G.rules.map(r=>r.cat))];
 const ruleBody=r=>`<div class="rule" style="margin-top:6px">${r.a}</div>${r.ex&&r.ex.length?`<div class="refex">${r.ex.map(([f,e])=>`<div><div class="wctx">${f}</div><div class="small muted">${esc(e)}</div></div>`).join('')}</div>`:''}`;
 const ruleBtns=r=>`<div class="row" style="margin-top:8px">${topicCount(r.topic)?`<button class="btn small" data-gtopic="${r.topic}">✍ Prove it: ${topicCount(r.topic)} test questions</button>`:''}${r.lesson&&LB[r.lesson]?`<button class="btn secondary small" data-glesson="${r.lesson}">🎓 Lesson: ${esc(LB[r.lesson].name)}</button>`:''}${r.tense?`<button class="btn secondary small" data-gconj="${r.tense}">📚 Conjugation</button>`:''}</div>`;
@@ -390,23 +397,29 @@ function rulesView(){
   const sorters={need:(a,b)=>EV_ORDER[a.ev.st]-EV_ORDER[b.ev.st]||asK(a)-asK(b)||(a.ev.r??1)-(b.ev.r??1),
     prio:(a,b)=>asK(a)-asK(b)||EV_ORDER[a.ev.st]-EV_ORDER[b.ev.st],
     gain:(a,b)=>(b.ev.d??-9)-(a.ev.d??-9)||EV_ORDER[b.ev.st]-EV_ORDER[a.ev.st]};
-  const card=x=>{ const r=x.r; return `<details class="card refc rcard" id="rc-${r.id}" ${rOpen?'open':''}><summary><span class="lvb lv${r.lv}">${r.lv}</span> <b>${esc(r.title)}</b> ${r.mn?`<span class="pill mn">${esc(r.mn)}</span>`:''} ${evPill(x.ev)} ${x.as?asPill(x.as):''} <span class="small muted">${esc(r.ch)}</span>
-    <div class="small" style="margin:4px 0 0 30px"><i>❓ ${esc(r.q)}</i></div><div class="small muted" style="margin:2px 0 0 30px">Proof (${esc(topicName(r.topic)||'no topic')}): ${evText(x.ev)}</div></summary>${ruleBody(r)}<div class="noprint">${ruleBtns(r)}</div></details>`; };
+  const card=x=>{ const r=x.r, m=RM.rules[r.id]||{}, c=rmCat(r.cat), hook=m.hook?`<div class="rmhook">🔑 ${m.hook}</div>`:'';
+    return `<details class="card refc rcard rmcard" id="rc-${r.id}" style="--rc:var(${c[1]})" ${rOpen?'open':''}><summary>
+      <div class="rmhead"><span class="rmico" aria-hidden="true">${m.i||c[0]}</span><div class="rmtitle"><b>${esc(r.title)}</b><div class="small muted">${c[0]} ${esc(r.cat)} · <span class="lvb lv${r.lv}" title="Level ${r.lv}">${r.lv}</span> · ${esc(r.ch)}</div></div><div class="rmpills">${evPill(x.ev)}${x.as?asPill(x.as):''}</div></div>
+      ${rQuiz?`<div class="rmq">❓ ${esc(r.q)}</div><div class="small muted rmq noprint" style="font-weight:400;margin-top:2px">Say the answer out loud, then tap to check.</div>`:hook}</summary>
+      <div class="rmbody">${rQuiz?hook:`<div class="small rmq2">❓ <i>${esc(r.q)}</i></div>`}${rmTiles(m)}${m.viz||''}
+      <div class="rule">${rmAns(r.a)}</div>${r.ex&&r.ex.length?`<div class="refex">${r.ex.map(([f,e])=>`<div><div class="wctx">${f}</div><div class="small muted">${esc(e)}</div></div>`).join('')}</div>`:''}
+      <div class="small muted">Proof (${esc(topicName(r.topic)||'no topic')}): ${evText(x.ev)}</div><div class="noprint">${ruleBtns(r)}</div></div></details>`; };
   const groups=rSort==='cat'?(rCat==='all'?rCats():[rCat]).map(c=>[c,list.filter(x=>x.r.cat===c)]):[['',[...list].sort(sorters[rSort])]];
   $app.innerHTML=refTabs()+`<div class="card noprint"><h2>🧠 Rules to memorise, tracked against proof</h2>
-    <p class="small">Every rule from the FFF <i>Fast Track écrit</i> chapters (plus the Niveau 1–3 and C facile capsules), with the memory aids (MORT DIGS PLUCK, BANGS, PADS, DEAD APES, DR & MRS VANDERTRAMPP, SEX DATE, WEIRDO). Say the rule from its question, then open it to check.</p>
+    <p class="small">Every rule from the FFF <i>Fast Track écrit</i> chapters (plus the Niveau 1–3 and C facile capsules). Each card has a <b>🔑 hook</b>: one line to remember the rule by. Tap it for the full rule, the memory aid letters (BANGS, PADS, DEAD APES, SEX DATE, WEIRDO, DR & MRS VANDERTRAMPP, MORT DIGS PLUCK) and examples. <b>🙈 Quiz me</b> hides everything but the question: say the rule, then tap to check.</p>
     <p class="small"><b>Proof</b> = your <b>first try</b> on test questions of the rule's topic (questions you hadn't seen, no English peek), your first answers compared with your latest ones. <b>✓ Proven</b>: 80%+ on your last 8–10. <b>↗ Improving</b>: up 15+ points. <b>⚠ Needs work</b>: under 60%. Rules that share a topic share its proof. To prove a rule, press <b>✍ Prove it</b>.</p>
     <p class="small" style="margin:8px 0 4px">${['proven','improving','steady','weak','none'].map(k=>`${EV_LBL[k][0]} <b>${cnt(k)}</b>`).join(' · ')}</p>
     <div class="row small">Sort: ${[['need','Needs work first'],['prio','Assessment priority'],['gain','Most improved'],['cat','By topic']].map(([k,l])=>`<button class="chip" data-rs="${k}" style="${rSort===k?'outline:2px solid var(--accent)':''}">${l}</button>`).join('')}
-     <span style="margin-left:auto"></span><button class="btn secondary small" id="ropen">${rOpen?'Hide answers':'Show all answers'}</button><button class="btn secondary small" id="rprint">🖨 Print cheat sheet</button></div>
-    <div class="row" style="margin-top:6px">${rFocus?`<button class="chip on" data-rc="all">✕ Showing ${rFocus.length} rule${rFocus.length>1?'s':''} from the study guide: show all</button>`:['all',...rCats()].map(c=>`<button class="chip" data-rc="${esc(c)}" style="${rCat===c?'outline:2px solid var(--accent)':''}">${c==='all'?'All topics':esc(c)}</button>`).join('')}</div></div>
+     <span style="margin-left:auto"></span><button class="btn${rQuiz?'':' secondary'} small" id="rquiz">${rQuiz?'✓ Quiz me (on)':'🙈 Quiz me'}</button><button class="btn secondary small" id="ropen">${rOpen?'Hide answers':'Show all answers'}</button><button class="btn secondary small" id="rprint">🖨 Print cheat sheet</button></div>
+    <div class="row" style="margin-top:6px">${rFocus?`<button class="chip on" data-rc="all">✕ Showing ${rFocus.length} rule${rFocus.length>1?'s':''} from the study guide: show all</button>`:['all',...rCats()].map(c=>`<button class="chip rmchip" data-rc="${esc(c)}" style="${c==='all'?'':`--rc:var(${rmCat(c)[1]});`}${rCat===c?'outline:2px solid var(--accent)':''}">${c==='all'?'All topics':rmCat(c)[0]+' '+esc(c)}</button>`).join('')}</div></div>
    <h2 class="printonly">SLE Written: rules to memorise (Fast Forward French)</h2>
-   ${groups.map(([c,L])=>L.length?`${c?`<h2 style="margin:18px 0 8px">${esc(c)}</h2>`:''}${L.map(card).join('')}`:'').join('')}`;
+   ${groups.map(([c,L])=>L.length?`${c?`<h2 class="rmcat" style="--rc:var(${rmCat(c)[1]})">${rmCat(c)[0]} ${esc(c)}</h2>`:''}${L.map(card).join('')}`:'').join('')}`;
   wordify($app); bindRefTabs(); bindGuideBtns($app);
   $app.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{rCat=b.dataset.rc; rFocus=null; reference();});
   $app.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{rSort=b.dataset.rs; reference();});
   document.getElementById('ropen').onclick=()=>{rOpen=!rOpen;reference();};
-  document.getElementById('rprint').onclick=()=>{rOpen=true;reference();setTimeout(()=>window.print(),100);};
+  document.getElementById('rquiz').onclick=()=>{rQuiz=!rQuiz; if(rQuiz) rOpen=false; reference();};
+  document.getElementById('rprint').onclick=()=>{rOpen=true;rQuiz=false;reference();setTimeout(()=>window.print(),100);};
 }
 // Bescherelle
 let cj={mode:'verb',verb:'être',tense:'present',test:null,tTense:'present',tSet:'all'};

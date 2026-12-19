@@ -252,6 +252,38 @@ i.st-r{background:var(--bad)}i.st-y{background:var(--warn)}i.st-g{background:var
 .caltut{display:block;font-size:11px;color:var(--muted);cursor:pointer;white-space:nowrap;margin-top:2px}.caltut input{margin:0 2px 0 0;vertical-align:-2px}
 @media (max-width:600px){.calc{min-height:48px;padding:3px;font-size:11px}}
 .tmsess{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.rmcard{border-left:5px solid var(--rc)}
+.rmhead{display:flex;gap:10px;align-items:flex-start}
+.rmico{font-size:24px;line-height:1;flex:none;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:color-mix(in srgb,var(--rc) 14%,var(--card))}
+.rmtitle{flex:1;min-width:0}.rmtitle b{font-size:16.5px}.rmtitle .lvb{width:18px;height:18px;line-height:18px;font-size:11px;vertical-align:1px}
+.rmpills{flex:none;text-align:right;max-width:45%}
+.rmhook{margin:10px 0 2px 50px;padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--rc) 9%,var(--card));border:1px solid color-mix(in srgb,var(--rc) 35%,var(--card));font-size:15.5px;line-height:1.55}
+.rmhook u{text-decoration-color:var(--rc);text-decoration-thickness:2px;text-underline-offset:3px}
+.rmq{margin:10px 0 2px 50px;font-size:16px;font-weight:600}.rmq2{margin:2px 0 6px}
+.rmbody{margin:6px 0 0 50px}.rmbody .rmhook{margin-left:0}
+.rmtiles{margin:10px 0}.rmtg{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.rmtrow{display:flex;flex-wrap:wrap;gap:6px}
+.rmtile{display:flex;flex-direction:column;align-items:center;min-width:70px;max-width:132px;padding:6px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);border-top:3px solid var(--rc);text-align:center}
+.rmtile b{font-size:24px;line-height:1.1;color:var(--rc)}.rmtile span{font-weight:600;font-size:13px}.rmtile small{font-size:11.5px;color:var(--muted);line-height:1.3}
+.rmcard .rule{border-style:solid;border-color:var(--line)}.rmcard .rule p{margin:4px 0}
+.rmlist{margin:4px 0;padding-left:20px;columns:2 250px;column-gap:28px}.rmlist li{break-inside:avoid;margin:2px 0}.rmlist li::marker{color:var(--rc)}
+.rmtrap{color:var(--bad);font-weight:700}
+.rmchain{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;margin:12px 0 4px}
+.rmchain span{padding:6px 10px;border-radius:8px;border:2px solid var(--rc);text-align:center;font-weight:600;line-height:1.3}
+.rmchain .rmv{background:var(--rc);color:var(--card)}.rmchain i{font-style:normal;color:var(--muted);font-weight:700}
+.rmtab{border-collapse:collapse;margin:10px auto;font-size:14px}.rmtab th,.rmtab td{border:1px solid var(--line);padding:4px 10px;text-align:left}.rmtab th{background:var(--bg)}.rmtab b{color:var(--rc)}
+.rmboot td{min-width:130px}.rmboot td.in{background:color-mix(in srgb,var(--rc) 16%,var(--card))}
+.rmline{display:flex;overflow-x:auto;margin:12px 0}
+.rmline div{flex:1;min-width:88px;text-align:center;padding:24px 4px 0;position:relative;font-size:12.5px;line-height:1.35}
+.rmline div::before{content:"";position:absolute;top:9px;left:0;right:0;border-top:3px solid var(--rc)}
+.rmline div::after{content:"";position:absolute;top:3px;left:50%;margin-left:-7px;width:9px;height:9px;border-radius:50%;background:var(--card);border:3px solid var(--rc)}
+.rmline .now::after{background:var(--rc)}
+.rmline b{display:block}.rmline span{display:block;font-style:italic}.rmline em{display:block;color:var(--muted);font-style:normal;font-size:11.5px}
+.rmviz{margin:8px 0}
+h2.rmcat{margin:22px 0 8px;border-left:6px solid var(--rc);padding-left:10px}
+.rmchip{border-left:4px solid var(--rc,var(--line))}
+@media (max-width:600px){.rmhook,.rmq{margin-left:0}.rmbody{margin-left:0}.rmpills{max-width:none}.rmhead{flex-wrap:wrap}}
+@media print{.rmcard{border-left:3px solid var(--rc)}.rmhook{background:none}}
 </style>
 </head>
 <body>
@@ -324,6 +356,7 @@ i.st-r{background:var(--bad)}i.st-y{background:var(--warn)}i.st-g{background:var
 <script src="learn.js" onerror="0"></script>
 <script src="learn_fff.js" onerror="0"></script>
 <script src="study_guide.js" onerror="0"></script>
+<script src="rules_memory.js" onerror="0"></script>
 <script src="oral_prep.js" onerror="0"></script>
 <script src="vocab_fff.js" onerror="0"></script>
 <script src="lookup.js"></script>
