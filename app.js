@@ -182,8 +182,9 @@ function explainHTML(q,choice){
   const others=Object.entries(q.notes||{}).filter(([k])=>+k!==choice&&+k!==q.a);
   if(others.length) h+=`<details${ok?'':' open'}><summary>Why the other options are wrong</summary><ul>${others.map(([k,v])=>`<li><b>(${k})</b> ${esc(q.opts[k-1])}: ${esc(v)}</li>`).join('')}</ul></details>`;
   if(q.source&&/^https?:/.test(q.source)) h+=`<p class="small muted">Passage adapted from: <a href="${esc(q.source)}" target="_blank" rel="noopener">${esc(q.source.replace(/^https?:\/\/(www\.)?/,'').slice(0,70))}</a></p>`;
-  const t=TOPICS[q.topic];
-  if(t) h+=`<details${ok?'':' open'}><summary>Rule card: ${esc(t.name)}</summary><div class="rule">${t.card}</div></details>`;
+  const t=TOPICS[q.topic], RL=rulesFor(q);
+  if(RL.length) h+=rmFeedback(RL,ok,q);
+  else if(t) h+=`<details${ok?'':' open'}><summary>Rule card: ${esc(t.name)}</summary><div class="rule">${t.card}</div></details>`;
   return h+'</div>';
 }
 
@@ -264,7 +265,7 @@ function enHTML(q){
 
 // ---------- Reference tab: verb-tense summary (content in reference.js) ----------
 let refLv='all', refTab='guide';
-function refTabs(){return `<div class="row" style="margin-bottom:12px">${[['guide','📋 Study guide'],['struct','🧩 Sentence structure'],['rules','🧠 Rules to memorise'],['tenses','📘 Verb tenses'],['cards','📏 Rule cards'],['tools','🔗 Tools']].map(([k,l])=>`<button class="btn ${refTab===k?'':'secondary'}" data-rt="${k}">${l}</button>`).join('')}</div>`;}
+function refTabs(){return `<div class="row" style="margin-bottom:12px">${[['guide','📋 Study guide'],['struct','🧩 Sentence structure'],['rules','🧠 Rules to memorise'],['tenses','📘 Verb tenses'],['cards','📏 Rule cards'],['strategy','🎯 Test strategy'],['tools','🔗 Tools']].map(([k,l])=>`<button class="btn ${refTab===k?'':'secondary'}" data-rt="${k}">${l}</button>`).join('')}</div>`;}
 function bindRefTabs(){ $app.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{refTab=b.dataset.rt;if(refTab==='rules')rFocus=null;reference();window.scrollTo(0,0);}); }
 function strategy(){
   const T=window.SLE_STRAT; if(!T){$app.innerHTML=stratTabs()+'<div class="card">Strategy notes missing (reference.js).</div>';bindStratTabs();return;}
@@ -377,6 +378,50 @@ function guideView(){
   $app.querySelectorAll('[data-gf]').forEach(b=>b.onclick=()=>{gFilter=b.dataset.gf;reference();});
   $app.querySelectorAll('[data-grules]').forEach(b=>b.onclick=()=>{ rFocus=b.dataset.grules.split(','); refTab='rules'; reference(); window.scrollTo(0,0); });
 }
+// After an answer (2026-12-19): the 🧠 Rules-to-memorise card for the question's topic, in the same look (hook, tiles,
+// diagram, scannable rule). The rule whose words best match the question's explanation comes first; the topic's other rules
+// are one-line hooks underneath. Falls back to the old topics.js rule card when no rule has the topic.
+const RM_STOP=new Set('the and with for not after before this that from into your when what which they them than then only also must used uses here there have more most other some such each every verb verbs noun nouns word words sentence phrase form forms right wrong answer option options means mean pour avec dans être avoir sont mais plus tout tous elle elles nous vous leur leurs pas une des les est qui que'.split(' '));
+const RM_KEEP=new Set(['en','y','lui','leur','dont','où','lequel','auquel','duquel','ce','cet','si','que','qui','mon','ton','son','sa','ses','tout','tous','toute','toutes','ne','pas','bel','nouvel','vieil','tu','il']);
+const rmToks=x=>new Set((String(x||'').replace(/<[^>]+>/g,' ').toLowerCase().normalize('NFC').match(/[a-zàâäçéèêëîïôöûùüœ'-]+/g)||[]).map(w=>w.replace(/^[a-z]'/,'')).filter(w=>(w.length>=4&&!RM_STOP.has(w))||RM_KEEP.has(w)).map(w=>w.length>4?w.replace(/(es|s|e)$/,''):w));   // light stemming: future → futur
+// Signal patterns per rule, tested on the question's explanation (q.why) and right answer. A hit counts far more than word overlap.
+// Case-sensitive patterns look for the capitalised key word the explanations use (EN, Y, LUI, DE, À).
+const RM_KEYS={
+  'g-fem':/\b(is|are) feminine\b|feminine noun|-tion\b|-ion\b|-té(?![a-zé])|-ure\b|-ude\b/i, 'g-masc':/\b(is|are) masculine\b|masculine noun|-age\b|-ment\b|-isme\b|-ème\b/i,
+  'g-prof':/\bjob\b|profession|-trice\b|-euse\b|-ière\b/i, 'd-poss':/possessive determiner|\bowner|\b(mon|ton|son|sa|ses|notre|nos|votre|vos)\b.*vowel/i,
+  'd-poss-pro':/\b(le|la|les) (mien|tien|sien|nôtre|vôtre|leur)s?\b|possessive pronoun/i, 'd-poss-body':/body part|\bmal à(?![a-zà])/i,
+  'd-dem':/\b(cet|cette)\b|demonstrative determiner/i, 'd-dem-pro':/\b(celui|celle|ceux|celles)\b/i, 'd-cest':/c'est|\bil est\b|\belle est\b/i,
+  'g-pays':/countr|province|\ben (france|ontario|alberta)|\bau (canada|québec|manitoba)|\baux états/i, 'v-de':/\bDE\b|takes «\s*de\s*»|with «\s*de\s*»/, 'v-a':/(^|[^\wÀ-ÿ])À(?![\wÀ-ÿ])|takes «\s*à\s*»|with «\s*à\s*»/,
+  'v-places':/\b(chez|dans|pendant|depuis)\b|transport|à pied|en voiture/i,
+  'p-cod-coi':/\b(LUI|LEUR|LE|LA|LES)\b|direct object|indirect object|\bCOD\b|\bCOI\b/, 'p-verbs':/\bqqn\b|quelqu'un/i, 'p-en-y':/\b(EN|Y)\b|«\s*(en|y)\s*»/,
+  'p-order':/two pronouns|order of (the )?pronouns|always last|comes? before the indirect|direct (pronoun )?\(?\w*\)? ?comes before|\b(le lui|la lui|les lui|lui en|leur en|m'en|t'y|me l'|te l')\b/i, 'p-ton':/stressed pronoun|\b(eux|moi|toi)\b/i,
+  'p-rel':[/relative pronoun|(^|[^\wÀ-ÿ])(QUI|QUE|DONT|OÙ)(?![\wÀ-ÿ])/,/«\s*(qui|que|dont|où)\s*»/i], 'p-ce':/\bce (qui|que|dont)\b/i, 'p-lequel':/\b(lequel|laquelle|lesquel|auquel|auxquel|duquel|desquel|à laquelle|de laquelle)/i,
+  'v-pads':/infinitive after (pour|à|de|sans|a preposition)|\b(pour|sans) \+ infinitive|-er or -é|vendre/i, 'v-dead':/\b(espérer|désirer|souhaiter|préférer|détester|adorer)\b|no preposition/i,
+  't-proche':/futur proche|passé récent|venir de\b|aller \+ infinitive/i,
+  's-indirect':/reported speech|discours indirect|la veille|le lendemain/i, 't-futur':/futur simple|\b(quand|lorsque|dès que)\b[^.]*\bFUTUR(E)?\b(?! ANT)/i, 't-futant':/futur antérieur|completed before another future/i,
+  't-imparfait':/\bimparfait\b|habit|background|used to/i, 't-pqp':/plus-que-parfait|before another past|\bhad (done|been|\w+ed)\b/i, 't-concord':/\bdepuis\b|timeline/i,
+  'n-pl':/plural of|\b-aux\b|\bbijoux|-eaux?\b/i, 'a-bangs':/\b(bel|nouvel|vieil)\b|before the noun|BANGS/i, 'a-fem':/adjective|feminine form|agrees? with (its|the) noun/i, 'x-accord':/\bsubject\b|verb agrees|passive/i,
+  'a-adv-place':/adverb (goes|placement|position)|between the auxiliary/i, 'a-adv-form':/-amment|-emment|\bment\b|adverb from|forming the adverb/i, 'a-bon-bien':/\b(bon|bien|meilleur|mieux|mal|mauvais)\b/i,
+  'a-comp':/\b(aussi|autant)\b|comparative/i, 'a-superl':/superlative|\b(le|la|les) (plus|moins)\b|\b(pire|moindre)\b/i,
+  't-pres':/\bprésent\b|present tense/i, 't-pres-spell':/-cer\b|-ger\b|ç|-oyer|\b(appeler|jeter|acheter|préférer)\b|double (the )?(l|t)\b/i, 't-sexdate':/\b(je|tu|il)\b[^.]*\bend(s|ing)?\b|SEX DATE/i, 't-imper':/imperative|impératif/i,
+  't-pc':/auxiliary|vandertramp|passé composé/i, 't-pp':/irregular (past )?participle|participle of\b/i, 't-ppacc':/\bagree|agreement|placed before|preceding/i,
+  't-subj':/subjunctive (form|stem)|\bstem\b|irregular subjunctive/i, 't-weirdo':/trigger|\b(il faut|bien que|pour que|afin que|avant que)\b|wish|doubt|emotion|indicative/i,
+  't-si':/\bsi\b[\s»]*\+|si-clause|hypothe/i, 't-condp':/conditionnel passé|would have|regret/i, 'v-semi':/\b(devrais|pourrais|voudrais|aurais dû|aurais pu)\b|should|could/i, 't-cond':/conditionnel|\bwould\b|politeness/i
+};
+const RM_KEY_W={'p-order':8,'p-ce':8,'p-lequel':8,'t-futant':8,'d-dem-pro':8};   // specific rules win over the general rule they overlap
+function rulesFor(q){ const L=G.rules.filter(r=>r.topic===q.topic); if(L.length<2) return L;
+  const why=[q.why,q.opts&&q.opts[q.a-1]].join(' · '), Q=rmToks(why);
+  // score = 5 per signal-pattern hit + matching words (key words like en / y / dont count 3, title words double), ÷ √(rule length)
+  const sc=r=>{ const m=RM.rules[r.id]||{}, H=rmToks(r.title), T=rmToks(r.title+' '+r.a+' '+(m.hook||'')); let n=0;
+    for(const w of Q) if(T.has(w)) n+=(RM_KEEP.has(w)?3:1)*(H.has(w)?2:1); return n/Math.sqrt(T.size||1)+([].concat(RM_KEYS[r.id]||[]).some(re=>re.test(why))?(RM_KEY_W[r.id]||5):0); };
+  return L.map(r=>[r,sc(r)]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]); }
+function rmRuleBody(r){ const m=RM.rules[r.id]||{};
+  return `${rmTiles(m)}${m.viz||''}<div class="rule">${rmAns(r.a)}</div>${r.ex&&r.ex.length?`<div class="refex">${r.ex.map(([f,e])=>`<div><div class="wctx">${f}</div><div class="small muted">${esc(e)}</div></div>`).join('')}</div>`:''}`; }
+function rmFeedback(L,ok,q){ const r=L[0], m=RM.rules[r.id]||{}, c=rmCat(r.cat);
+  const head=`<div class="rmhead"><span class="rmico" aria-hidden="true">${m.i||c[0]}</span><div class="rmtitle"><b>${esc(r.title)}</b><div class="small muted">🧠 Rule to memorise · ${c[0]} ${esc(r.cat)}</div></div></div>${m.hook?`<div class="rmhook">🔑 ${m.hook}</div>`:''}`;
+  const more=L.slice(1).map(x=>{ const mx=RM.rules[x.id]||{}; return `<details class="rmmore"><summary><span aria-hidden="true">${mx.i||c[0]}</span> <b>${esc(x.title)}</b>${mx.hook?`<div class="small rmmhook">🔑 ${mx.hook}</div>`:''}</summary>${rmRuleBody(x)}</details>`; }).join('');
+  return `<details class="card rmcard rmfb" style="--rc:var(${c[1]})"${ok?'':' open'}><summary>${head}</summary><div class="rmbody">${rmRuleBody(r)}</div>
+    ${more?`<details class="small" style="margin-top:8px"><summary class="muted">Other rules on « ${esc(topicName(q.topic))} » (${L.length-1})</summary>${more}</details>`:''}</details>`; }
 // Rules: cheat sheet, sorted and tracked against proof (flashcards removed 2026-12-16)
 let rCat='all', rOpen=false, rSort='need', rFocus=null, rQuiz=false;
 // Memory layer (2026-12-19): one-line hooks, letter tiles for the acronyms, small diagrams, a colour + icon per topic (rules_memory.js)
@@ -515,8 +560,8 @@ function cjCheck(){
 // ---------- 🎯 Test strategy tab: question types, reading strategies, oral prep (content in reference.js, topics.js, oral_prep.js) ----------
 let stTab='types', orSec='prep', orq=null;
 const O=window.SLE_ORAL||null;
-function stratTabs(){return `<div class="row" style="margin-bottom:12px">${[['types','✍ Question types'],['reading','📖 Reading strategies'],['oral','🗣 Oral test prep']].map(([k,l])=>`<button class="btn ${stTab===k?'':'secondary'}" data-st="${k}">${l}</button>`).join('')}</div>`;}
-function bindStratTabs(){ $app.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{stTab=b.dataset.st;orq=null;stratView();window.scrollTo(0,0);}); }
+function stratTabs(){refTab='strategy'; return refTabs()+`<div class="row" style="margin-bottom:12px">${[['types','✍ Question types'],['reading','📖 Reading strategies'],['oral','🗣 Oral test prep']].map(([k,l])=>`<button class="btn ${stTab===k?'':'secondary'}" data-st="${k}">${l}</button>`).join('')}</div>`;}
+function bindStratTabs(){ bindRefTabs(); $app.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{stTab=b.dataset.st;orq=null;stratView();window.scrollTo(0,0);}); }
 function stratView(){ if(stTab==='reading') return readingCards(); if(stTab==='oral') return oralView(); return strategy(); }
 function topicCardsHTML(t){ return Object.entries(TOPICS).filter(([,v])=>t==='reading'?v.test==='reading':(v.test==='written'||v.test==='both')).map(([k,v])=>{const c=BANK.filter(q=>q.topic===k).length;
   return `<details class="card" style="padding:12px 16px"><summary><b>${esc(v.name)}</b> <span class="muted small">(${c} questions)</span></summary><div class="rule">${v.card}</div>${c?`<button class="btn secondary small" style="margin-top:8px" data-k="${k}">Practise this topic</button>`:''}${(window.LESSONS||[]).filter(l=>l.topic===k).map(l=>` <button class="btn small" style="margin-top:8px" data-lesson="${l.id}">🎓 Learn: ${esc(l.name)}</button>`).join('')}</details>`;}).join(''); }
@@ -755,18 +800,13 @@ function trendChart(firsts,goal){
    <line x1="0" x2="${Wd-gap}" y1="${H-goal*H}" y2="${H-goal*H}" stroke="var(--ink)" stroke-dasharray="3 3" stroke-width="1"/><text x="${Wd-gap+4}" y="${H-goal*H+3}" font-size="9.5" fill="var(--muted)">goal</text>${bars}</svg>`;
 }
 // "Today" card: what's due, plus backup and report reminders.
-function todayCard(){
-  const dueR=BANK.filter(q=>q.test==='reading'&&isDue(q.id)).length, dueW=BANK.filter(q=>q.test==='written'&&isDue(q.id)).length;
-  const now=Date.now(), wDue=vsDueCount(), nAns=Object.values(S.ans).reduce((a,h)=>a+h.length,0);
-  const back=S.lastBackup?Math.floor((now-S.lastBackup)/DAY):null, needBack=!SYNC.on&&nAns>=20&&(back==null||back>=7);
-  const fl=Object.keys(S.flags||{}).length;
-  return `<div class="card today"><div class="row"><h2 style="margin:0;margin-right:auto">Today</h2>${SYNC.on?`<span class="small muted" id="syncst">${esc(SYNC.msg||'')}</span>`:''}</div>
-   <div class="row" style="margin-top:8px">
-    ${dueR+dueW?`<button class="btn" id="tdue">Review ${dueR+dueW} due mistake${dueR+dueW>1?'s':''}</button>`:'<span class="small">✓ No mistakes due for review today.</span>'}
-    ${wDue?`<button class="btn secondary" id="twords">✍ ${wDue} word${wDue>1?'s':''} to practise</button>`:''}
-    ${needBack?`<button class="btn secondary" id="tback">⚠ Back up progress${back==null?' (never done)':' ('+back+' days ago)'}</button>`:''}
-    ${fl?`<span class="small muted">🚩 ${fl} reported question${fl>1?'s':''} (see History)</span>`:''}</div></div>`;
-}
+// The old « Today » card (2026-12-19): its due-mistakes and words buttons are steps of Today's session now; what's left is a notes line in it.
+function todayNotes(){
+  const now=Date.now(), nAns=Object.values(S.ans).reduce((a,h)=>a+h.length,0);
+  const back=S.lastBackup?Math.floor((now-S.lastBackup)/DAY):null, needBack=!SYNC.on&&nAns>=20&&(back==null||back>=7), fl=Object.keys(S.flags||{}).length;
+  const N=[]; if(needBack) N.push(`<button class="btn secondary small" id="tback">⚠ Back up progress${back==null?' (never done)':' ('+back+' days ago)'}</button>`);
+  if(fl) N.push(`<span>🚩 ${fl} reported question${fl>1?'s':''} (see History)</span>`); if(SYNC.on) N.push(`<span class="muted" id="syncst">${esc(SYNC.msg||'')}</span>`);
+  return N.length?`<div class="row small" style="margin-top:10px;gap:12px">${N.join('')}</div>`:''; }
 function bindToday(){
   const on=(id,f)=>{const el=document.getElementById(id);if(el)el.onclick=f;};
   on('tdue',()=>startQuiz(shuffle(BANK.filter(q=>isDue(q.id)).map(q=>q.id)),'practice','Mistake review'));
@@ -884,8 +924,10 @@ function bar(p,target){return `<div class="bar"><i style="width:${pct(p||0)}%"><
 
 // ---------- Views ----------
 let view='home'; let quiz=null; let timerH=null;
+const NAV_OF={exams:'practice',mistakes:'practice',strat:'reference'};   // pages that live under another menu item
+$app.addEventListener('click',e=>{ const b=e.target.closest('[data-pt]'); if(b) go(b.dataset.pt); });
 function go(v){view=v; if(timerH){clearInterval(timerH);timerH=null;} if(v!=='quiz')quiz=null; if(v!=='words')fc=null;
-  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.v===v)); render(); window.scrollTo(0,0);}
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.v===(NAV_OF[v]||v))); render(); window.scrollTo(0,0);}
 document.getElementById('nav').addEventListener('click',e=>{if(e.target.dataset.lookup){openSearch('');return;}const v=e.target.dataset.v;if(v){if(quiz&&quiz.mode==='exam'&&!quiz.done&&!confirm('Leave this timed test? Progress on it will be lost.'))return;go(v);}});
 
 function render(){({home,practice,exams,mistakes,rules:()=>{refTab='cards';view='reference';reference();},strat:stratView,learn,reference,history,words,nouns:()=>{wbTab='nouns';view='words';words();},quiz:renderQuiz,results:renderResults})[view]();}
@@ -908,13 +950,14 @@ function vpSeries(lv){
 }
 const vpDate=d=>new Date(d*DAY+12*36e5).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 // ---------- 📈 Dashboard graph: Words learned · ⏱ Time (150 h goal) · ⭐ XP (2026-12-19) ----------
-let vpView='w';
-// Nick's plan (2026-12-19): 150 h of French by the SLE test on 10 March 2027. 18 h done before tracking started on 19 Dec
+let vpView='w', hpTab='written';   // hpTab: the Dashboard's 📊 Progress card tab
+// Nick's plan (2026-12-19): 175 h of French by the SLE test on 10 March 2027. 24 h done before tracking started on 19 Dec
 // (14 h tutoring + ~20 min a day self-study since 7 Dec). Tutor 2 h Mon–Thu from 4 Jan. Self-study 30 min on weekdays,
 // 75 min on weekends; Christmas Eve, Christmas, Boxing Day and New Year's Day off. Status: under 30 min red, 30–45 yellow, 45 min+ green (changed from 1 h+ the same day).
 // Goal raised to 175 h the same day; to reach it the default plan is 60 min weekdays / 75 min weekends. Goal and minutes are
 // editable in the ⏱ Time view (S.plan, merged on sync by latest change).
-const PLAN={from:'2026-10-30', test:'2027-03-10', goalH:175, baseH:18, track:'2026-12-19', tutorFrom:'2027-01-04', wk:60, we:75,
+// baseH raised 18 → 24 h the same day: Nick asked for credit for an extra 30 min of self-study a day from 7 to 18 Dec (12 days = 6 h).
+const PLAN={from:'2026-10-30', test:'2027-03-10', goalH:175, baseH:24, track:'2026-12-19', tutorFrom:'2027-01-04', wk:60, we:75,
   off:['2026-12-24','2026-12-25','2026-12-26','2027-01-01']};
 S.plan=S.plan||{}; for(const k of ['goalH','wk','we']) if(S.plan[k]!=null) PLAN[k]=S.plan[k];
 const kDate=k=>{ const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); };
@@ -1059,11 +1102,13 @@ function tmToggle(){ const now=Date.now();
   else { S.tm.on=now; tmSave(); toast('⏱ Timer started for study away from the app. Time in the app counts by itself.'); }
   tmUpd(); if(view==='home') render(); }
 function tmUpd(){ const b=document.getElementById('tmbtn'), now=Date.now(), today=tmDays()[tmKey(now)]||0;
-  if(b){ b.classList.toggle('on',!!S.tm.on); b.textContent=S.tm.on?`⏸ ${tmClock(now-S.tm.on)} away · today ${tmFmt(today)}`:`${tmLive?'🟢':'⏱'} ${tmFmt(today)} today`;
-    b.title=S.tm.on?'Stop the timer for study away from the app':`Time in the app counts by itself while you use it${tmLive?' (counting now)':' (paused: no tap or key for 5 minutes)'}. Press to time study away from the app (books, podcasts…).`; }
+  if(b){ b.classList.toggle('on',!!S.tm.on); b.textContent=`${tmLive?'🟢':'⏱'} ${tmFmt(today)} today`;
+    b.title=`Time studied today. Time in the app counts by itself while you use it${tmLive?' (counting now)':' (paused: no tap or key for 5 minutes)'}. Add time away from the app on the Dashboard calendar: tap the day, then + Add time.`; }
   const t=document.getElementById('tmnow'); if(t) t.textContent=tmFmt(today);
   if(S.tm.on&&!tmH) tmH=setInterval(tmUpd,1000); if(!S.tm.on&&tmH){ clearInterval(tmH); tmH=null; } }
-{ const b=document.getElementById('tmbtn'); if(b) b.onclick=tmToggle; }
+// The « study away from the app » timer button was removed 2026-12-19 (time away is added by hand on a calendar day).
+// A timer still running from before is closed into a session (at most 3 h).
+if(S.tm.on){ const e=Math.min(Date.now(),S.tm.on+3*3600e3); if(e-S.tm.on>=10000) S.tm.s.push([S.tm.on,e]); S.tm.on=null; S.tm.t=Date.now(); save(); }
 // Automatic time (2026-12-19): time with the app open and in use counts by itself. Every 15 s, if the page is visible and
 // you tapped, typed or scrolled in the last 5 minutes, the current session [start, end, 'a'] grows. Paused while the manual
 // timer runs (no double counting). Saved to the browser every minute and synced every 10 minutes / when the app is hidden.
@@ -1095,7 +1140,7 @@ function calDay(k){ const now=Date.now(), isToday=k===tmKey(now), T=tmDays(), X=
   const sess=S.tm.s.filter(x=>(tmKey(x[0])===k||tmKey(x[1])===k)&&x[1]-x[0]>=30000), sum=f=>sess.filter(f).reduce((a,x)=>a+x[1]-x[0],0);
   const inApp=sum(x=>x[2]==='a'), away=sum(x=>x[2]!=='a')+(isToday&&S.tm.on?now-S.tm.on:0);
   return `<div class="calday"><div class="row" style="align-items:baseline"><b>${tmDate(kDate(k).getTime())}</b><span class="small">${ms?tmFmt(ms):'nothing logged'} · ${X[k]||0} XP${st!=='none'?' · '+ST_TXT[st]:''}</span>${k>=PLAN.track&&k<PLAN.test?`<span class="small muted">plan ${planOff(k)?'🎄 day off':tmFmt(planMin(k)*60000)}</span>`:''}</div>
-    <div class="row small" style="margin-top:6px;gap:14px"><label class="caltut"><input type="checkbox" data-tut="${k}" ${tut?'checked':''}> 🎓 Tutor session (2 h, +${TUTOR_XP} XP)</label><span>📱 in the app <b>${tmFmt(inApp)}</b></span><span>⏱ away <b>${tmFmt(away)}</b></span><button class="chip" data-tm="add" data-day="${k}">+ Add time</button></div>
+    <div class="row small" style="margin-top:6px;gap:14px"><label class="caltut"><input type="checkbox" data-tut="${k}" ${tut?'checked':''}> 🎓 Tutor session (2 h, +${TUTOR_XP} XP)</label><span>📱 in the app <b>${tmFmt(inApp)}</b></span><span>✍ added by hand <b>${tmFmt(away)}</b></span><button class="chip" data-tm="add" data-day="${k}">+ Add time</button></div>
     ${sess.length?`<details class="small" style="margin-top:4px"><summary class="muted">${sess.length} session${sess.length>1?'s':''}</summary><div class="tmsess">${sess.map(x=>`<span class="chip" style="cursor:default">${x[2]==='a'?'📱':'⏱'} ${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')}</div></details>`:''}</div>`; }
 function tutToggle(k,on){ S.tm.tutor[k]={on:on?1:0,t:Date.now()}; tmSave(); tmUpd(); toast(on?`🎓 Tutor session added: +2 h, +${TUTOR_XP} XP`:'🎓 Tutor session removed'); render(); }
 function bindTm(){
@@ -1174,14 +1219,17 @@ function home(){
       ${lastExam?`<p class="small">Last timed test: <b>${lastExam.score}/${lastExam.total}</b> → ${esc(lastExam.level)} <span class="muted">(${new Date(lastExam.t).toLocaleDateString()})</span></p>`:''}
       <div class="row" style="margin-top:12px"><button class="btn" data-smart="${test}">Smart practice (15)</button>${due?`<button class="btn secondary" data-due="${test}">Review ${due} mistake${due>1?'s':''}</button>`:''}</div></div>`;
   };
-  $app.innerHTML=`${sessCard()}${tmCard()}${progressCard()}${typeof focusCard==='function'?focusCard():''}${todayCard()}${questCard()}<div class="grid">${card('reading')}${card('written')}</div>
-  <div class="card small"><h2>How to use this</h2>
-  <ol><li><b>Baseline:</b> take the official PSC Level Tests under <i>Timed tests</i> (60 min reading, 45 min written). They give a level using the PSC's own table. Only the first attempt is a true measure, because after that you'll remember the answers.</li>
+  // Dashboard (consolidated 2026-12-19): Today's session · calendar · graph · one Progress card with tabs (Reading / Written / Quest)
+  const ptabs=`<div class="row" style="gap:4px;margin-bottom:10px"><h2 style="margin:0;margin-right:auto">📊 Progress</h2>${[['reading','📖 Reading'],['written','✍ Written'],['quest','🎮 Quest']].map(([k,l])=>`<button class="chip${hpTab===k?' on':''}" data-hpt="${k}">${l}</button>`).join('')}</div>`;
+  const pcard=(hpTab==='quest'?questCard():card(hpTab)).replace('<div class="card">','<div class="card">'+ptabs);
+  $app.innerHTML=`${sessCard()}${tmCard()}${progressCard()}${pcard}
+  <details class="card small"><summary><b>How to use this</b></summary>
+  <ol><li><b>Baseline:</b> take the official PSC Level Tests under <i>Practice → ⏱ Timed tests</i> (60 min reading, 45 min written). They give a level using the PSC's own table. Only the first attempt is a true measure, because after that you'll remember the answers.</li>
   <li><b>Daily:</b> use <i>Smart practice</i>. It mixes questions you haven't seen, questions you missed, and your weakest topics. Every mistake shows why the right answer is right, why yours is wrong, and the relevant rule card.</li>
   <li><b>Mistakes</b> keep coming back until you get them right twice in a row.</li>
   <li><b>Exam rehearsal:</b> the simulated tests use the real-test format and are scored against the official SLE score bands.</li></ol>
-  <p class="muted">The real tests are entirely in French: emails, memos, bulletins, report and research excerpts. Reading = fill-in-the-blank + questions about the text (50 scored, 90 min, C = 38+). Written = fill-in-the-blank + error identification (55 scored, 90 min, B = 31+, C = 43+). Each also has 10 unscored pilot questions. The original questions here are all in French to match. PSC sample levels marked "est." are estimates.</p></div>`;
-  bindToday(); bindQuest(); bindProgress(); bindTm(); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; const m=document.getElementById('sessmore'); if(m) m.onclick=sessMore; } if(typeof bindFocus==='function') bindFocus();
+  <p class="muted">The real tests are entirely in French: emails, memos, bulletins, report and research excerpts. Reading = fill-in-the-blank + questions about the text (50 scored, 90 min, C = 38+). Written = fill-in-the-blank + error identification (55 scored, 90 min, B = 31+, C = 43+). Each also has 10 unscored pilot questions. The original questions here are all in French to match. PSC sample levels marked "est." are estimates.</p></details>`;
+  bindToday(); bindQuest(); bindProgress(); bindTm(); $app.querySelectorAll('[data-hpt]').forEach(b=>b.onclick=()=>{ hpTab=b.dataset.hpt; render(); }); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; const m=document.getElementById('sessmore'); if(m) m.onclick=sessMore; } if(typeof bindFocus==='function') bindFocus();
   $app.querySelectorAll('[data-smart]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.smart,15),'practice','Smart practice'));
   $app.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>startQuiz(shuffle(BANK.filter(q=>q.test===b.dataset.due&&isDue(q.id)).map(q=>q.id)),'practice','Mistake review'));
   $app.querySelectorAll('[data-topic]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.test&&q.topic===b.dataset.topic,10),'practice','Drill: '+topicName(b.dataset.topic)));
@@ -1201,9 +1249,11 @@ function smartPick(filter,n){
   return scored.sort((a,b)=>b[0]-a[0]).slice(0,n).map(x=>x[1]);
 }
 
+// Practice, ❌ Mistakes and ⏱ Timed tests are tabs of one menu item since 2026-12-19
+function practiceTabs(){ const due=BANK.filter(q=>isDue(q.id)).length; return `<div class="row" style="margin-bottom:12px">${[['practice','✍ Practice'],['mistakes',`❌ Mistakes${due?' ('+due+' due)':''}`],['exams','⏱ Timed tests']].map(([k,l])=>`<button class="btn ${view===k?'':'secondary'}" data-pt="${k}">${l}</button>`).join('')}</div>`; }
 function practice(){
   const tps=t=>Object.entries(TOPICS).filter(([,v])=>v.test===t||v.test==='both').map(([k,v])=>`<label class="chk"><input type="checkbox" name="tp" value="${k}" checked>${esc(v.name)}</label>`).join('');
-  $app.innerHTML=`<div class="card"><h2>Custom practice</h2><p class="muted small">Instant feedback after each question, with an explanation whenever you miss one.</p>
+  $app.innerHTML=practiceTabs()+`<div class="card"><h2>Custom practice</h2><p class="muted small">Instant feedback after each question, with an explanation whenever you miss one.</p>
   <h3>Test</h3><label class="chk"><input type="radio" name="test" value="reading" checked>Reading</label><label class="chk"><input type="radio" name="test" value="written">Written</label>
   <h3>Level</h3>${['A','B','C'].map(l=>`<label class="chk"><input type="checkbox" name="lv" value="${l}" ${l!=='A'?'checked':''}>${l}</label>`).join('')}
   <h3>Source</h3><label class="chk"><input type="checkbox" name="src" value="original" checked>Original (French-only, real-test style)</label><label class="chk"><input type="checkbox" name="src" value="psc" checked>PSC sample questions</label>
@@ -1232,7 +1282,7 @@ function exams(){
   const pscR=BANK.filter(q=>q.src==='psc'&&q.test==='reading').sort((a,b)=>a.num-b.num).map(q=>q.id);
   const pscW=BANK.filter(q=>q.src==='psc'&&q.test==='written').sort((a,b)=>a.num-b.num).map(q=>q.id);
   const taken=t=>S.exams.filter(e=>e.kind==='psc'&&e.test===t).length;
-  $app.innerHTML=`<div class="grid">
+  $app.innerHTML=practiceTabs()+`<div class="grid">
   <div class="card"><h2>Official PSC Level Test: Reading</h2><p class="small">The 40 questions from your PSC booklet, 60 minutes, scored with the PSC table (C = 33+/40).</p>${taken('reading')?`<p class="small" style="color:var(--warn)">You've taken this ${taken('reading')}×. Retakes overestimate your level because you remember the answers.</p>`:''}<button class="btn" id="e1">Start (60 min)</button></div>
   <div class="card"><h2>Official PSC Level Test: Written</h2><p class="small">The 40 questions from your PSC booklet, 45 minutes, scored with the PSC table (B = 26+/40, C = 36+/40).</p>${taken('written')?`<p class="small" style="color:var(--warn)">You've taken this ${taken('written')}×. Retakes overestimate your level.</p>`:''}<button class="btn" id="e2">Start (45 min)</button></div>
   <div class="card"><h2>Simulated Reading test (unsupervised format)</h2><p class="small">25 French-only questions from the original bank (mostly B/C), 45 minutes. This matches the unsupervised Level B/C reading test, where <b>C = 19/25 (76%)</b>.</p><button class="btn" id="e3">Start (45 min)</button></div>
@@ -1261,7 +1311,7 @@ function mistakes(){
   const everMissed=BANK.filter(q=>hist(q.id).some(a=>!a.ok));
   const rows=everMissed.map(q=>{const h=hist(q.id);return `<tr><td>${pills(q)}<div class="small">${esc(q.q.length>90?q.q.slice(0,90)+'…':q.q)} ${q.test==='written'?'<span class="muted">· '+esc(q.passage.replace(/\*\*/g,'').slice(0,70))+'…</span>':''}</div></td><td class="small">${h.filter(a=>!a.ok).length}✗ / ${h.filter(a=>a.ok).length}✓</td><td>${(()=>{const r=srs(q.id);return r.due?'<span class="pill" style="background:var(--badbg)">due now</span>':r.learning?`<span class="pill">next review in ${Math.max(1,Math.ceil((r.next-Date.now())/DAY))} d</span>`:'<span class="pill" style="background:var(--okbg)">mastered</span>';})()}</td></tr>`;}).join('');
   const sched=BANK.filter(q=>{const r=srs(q.id);return r.learning&&!r.due;}).length;
-  $app.innerHTML=`<div class="card"><h2>Mistakes</h2><p class="small muted">Spaced review: a missed question comes back after 1 day, then 3, 7 and 21 days. Each time you get it right when it's due, the gap grows. A miss starts it over. ${sched?`<b>${sched}</b> more ${sched>1?'are':'is'} scheduled for later days.`:''}</p>
+  $app.innerHTML=practiceTabs()+`<div class="card"><h2>Mistakes</h2><p class="small muted">Spaced review: a missed question comes back after 1 day, then 3, 7 and 21 days. Each time you get it right when it's due, the gap grows. A miss starts it over. ${sched?`<b>${sched}</b> more ${sched>1?'are':'is'} scheduled for later days.`:''}</p>
   <div class="row"><button class="btn" id="m1" ${due.length?'':'disabled'}>Review all ${due.length} due</button>
   <button class="btn secondary" id="m2" ${due.some(q=>q.test==='reading')?'':'disabled'}>Reading only</button>
   <button class="btn secondary" id="m3" ${due.some(q=>q.test==='written')?'':'disabled'}>Written only</button></div>
@@ -2097,8 +2147,10 @@ function findItem(){
 }
 function naDrillView(){
   const d=naDrill=naDrill||newDrill(naTab);
+  if(d.i>=d.n&&d.sess&&!d.sessMarked){ d.sessMarked=1; sessDone(d.sess); }
   if(d.i>=d.n){ $app.innerHTML=naTabs()+`<div class="card"><h2>Done: ${d.right}/${d.n}</h2><p>${d.right>=d.n*0.9?'Excellent.':d.right>=d.n*0.7?'Good. The ones you missed come back more often.':'Keep going: the nouns you miss come back more often.'}</p><div class="row"><button class="btn" id="naagain">Another round</button><button class="btn secondary" data-nat="nouns">🏷 Back to the nouns</button></div></div>`;
-    bindNA(); document.getElementById('naagain').onclick=()=>{naDrill=newDrill(d.k,d.filter);nounsView();}; return; }
+    bindNA(); document.getElementById('naagain').onclick=()=>{naDrill=newDrill(d.k,d.filter);nounsView();};
+    if(d.sess){ const b=document.getElementById('naagain'); b.insertAdjacentHTML('beforebegin','<button class="btn" id="nasess">▶ Back to today\'s session</button> '); document.getElementById('nasess').onclick=()=>go('home'); } return; }
   if(!d.item){ d.item=makeItem(d); d.stage=0; d.picked=new Set(); d.res=null; if(!d.item){ $app.innerHTML=naTabs()+'<div class="card"><p>No nouns to drill yet. Choose a kind of noun on the noun\'s card first.</p></div>'; bindNA(); return; } }
   const it=d.item, I=nounInfo(it.w);
   const intro={gender:'Le or la? Pick the gender, then look at the adjectives that agree with it.',spell:'Type the adjective in the right form. Accents count: spelling is part of the test.',find:'Step 1: click the noun the blank adjective describes. Step 2: type the adjective in the right form.'}[d.k];
@@ -2490,13 +2542,15 @@ function vsDrill(){
 document.addEventListener('keydown',e=>{ if(view!=='words'||wbTab!=='practice'||!vsq||!vsq.res) return; if(e.key==='Enter'&&e.target.id!=='vsnext'){ const b=document.getElementById('vsnext'); if(b){ e.preventDefault(); b.click(); } } });
 function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCounts().due)+vsWith('a',()=>vsCounts().due); }
 window.SLE_VS_TEST={vsOk,vsAdjs,vsSentence,vsSpec,vsQueueNew,vsCounts,vsAnswer,myNouns,enNoun,enAdj,vsStart,vsDay,vsLevel,vsMigrate,openVS,NA,S:()=>S,open:()=>{wbTab='practice'; go('words');},vvSentence,vvEnglish,vvQueue,vvConj,vvEn,mode:m=>{vsMode=m;},VV_T,vsDrill,vsView,vsq:()=>vsq}; // for headless tests
+window.SLE_RULE_T={rulesFor,rmFeedback,BANK};
 window.SLE_VA_T={vaNouns,vaSpec,vaSentence,vaOk,vaQueue,myAdjs,tmDays,tmToggle,tmAuto,goalInfo,planMin,PLAN}; // for headless tests
 
 // ===== ▶ Today's session: sized to the day's planned self-study time (2026-12-19; was a fixed 20–30 min) =====
 // Target = planMin(today) minus a planned tutor session (that's its own checkbox here). The steps are sized once a day
 // (S.sess.plan) from these estimates; when they're done before the target, « Keep going » adds questions for the rest.
-const SESS_STEPS=[['mis','❌','Mistakes due'],['weak','🎯','Weak spot'],['vocab','✍','Vocabulary / Spelling'],['rules','🧠','Rules quiz'],['mix','🔀','Mixed practice']];
-const SESS_MIN={mis:1.5,weak:1.5,vocab:0.4,mix:1.7};   // estimated minutes per question / card
+// The tutor's three priorities are all steps: ⚥ gender, ✍ spelling (Vocabulary), 🔍 find the noun (the Daily focus card was folded in here).
+const SESS_STEPS=[['mis','❌','Mistakes due'],['weak','🎯','Weak spot'],['gender','⚥','Gender drill'],['vocab','✍','Vocabulary / Spelling'],['find','🔍','Find the noun'],['rules','🧠','Rules quiz'],['mix','🔀','Mixed practice']];
+const SESS_MIN={mis:1.5,weak:1.5,vocab:0.4,mix:1.7,gender:0.3,find:0.6};   // estimated minutes per question / card
 function sessState(){ const d=dayKey(Date.now()); if(!S.sess||S.sess.day!==d) S.sess={day:d,done:{}}; return S.sess; }
 function sessWeak(){ // weakest Written topic with enough answers; object pronouns until there's data
   let best=null; for(const t of Object.keys(TOPICS)){ if(TOPICS[t].test==='reading'||t==='error-id') continue; const a=topicAcc(t); if(!a||a.n<8) continue; if(!best||a.p<best.p) best={t,p:a.p}; }
@@ -2504,10 +2558,10 @@ function sessWeak(){ // weakest Written topic with enough answers; object pronou
 const sessTarget=()=>{ const k=tmKey(Date.now()); return Math.max(0,planMin(k)-(planTutor(k)?120:0)); };
 const sessTime=()=>{ const k=tmKey(Date.now()); return Math.max(0,(tmDays()[k]||0)-((S.tm.tutor[k]||{}).on?TUTOR_MS:0)); };   // self-study logged today
 function sessPlan(){ const st=sessState(), T=sessTarget();
-  if(st.plan&&(st.plan.T===T||Object.keys(st.done).length)) return st.plan;
+  if(st.plan&&st.plan.gender&&(st.plan.T===T||Object.keys(st.done).length)) return st.plan;
   const due=BANK.filter(q=>isDue(q.id)).length, vd=vsDueCount(), base=T||30;   // a day off still gets a light 30-min option
-  const p={T, mis:Math.min(due,10), weak:base>=30?8:5, vocab:vd, rules:base>=45?5:0};
-  const used=p.mis*SESS_MIN.mis+p.weak*SESS_MIN.weak+Math.min(15,Math.ceil(vd*SESS_MIN.vocab))+p.rules;
+  const p={T, mis:Math.min(due,10), weak:base>=30?8:5, vocab:vd, rules:base>=45?5:0, gender:15, find:base>=30?10:6};
+  const used=p.mis*SESS_MIN.mis+p.weak*SESS_MIN.weak+Math.min(15,Math.ceil(vd*SESS_MIN.vocab))+p.rules+p.gender*SESS_MIN.gender+p.find*SESS_MIN.find;
   p.mix=Math.max(6,2*Math.round(Math.max(0,base-used)/SESS_MIN.mix/2));
   return st.plan=p; }
 function sessInfo(){ const st=sessState(), p=sessPlan(), vd=vsDueCount(), wk=sessWeak();
@@ -2515,6 +2569,8 @@ function sessInfo(){ const st=sessState(), p=sessPlan(), vd=vsDueCount(), wk=ses
     if(k==='mis'){ skip=!p.mis; extra=p.mis?`${p.mis} to review`:'none due'; m=p.mis*SESS_MIN.mis; }
     if(k==='weak'){ extra=`${topicName(wk)}, ${p.weak} questions`; m=p.weak*SESS_MIN.weak; }
     if(k==='vocab'){ skip=!vd; extra=vd?`${vd} card${vd>1?'s':''} due`:'nothing due'; m=Math.min(15,Math.ceil(vd*SESS_MIN.vocab)); }
+    if(k==='gender'){ extra=`${p.gender} nouns: le or la?`; m=p.gender*SESS_MIN.gender; }
+    if(k==='find'){ extra=`${p.find} sentences`; m=p.find*SESS_MIN.find; }
     if(k==='rules'){ skip=!p.rules; extra='Quiz me, weakest first'; m=p.rules; }
     if(k==='mix'){ extra=`${p.mix/2} Reading + ${p.mix/2} Written`; m=p.mix*SESS_MIN.mix; }
     return {k,i,n,extra,m:Math.max(1,Math.round(m)),done:!!st.done[k]||skip,skip:skip&&!st.done[k]}; }); }
@@ -2530,12 +2586,13 @@ function sessCard(){ const L=sessInfo(), left=L.filter(x=>!x.done), first=L.ever
   return `<div class="card today"><div class="row" style="align-items:baseline"><h2 style="margin:0;margin-right:auto">▶ Today's session</h2><span class="small">${off?'🎄 Day off: anything is a bonus':`<b>${tmFmt(T)}</b> self-study${tutDay?' + 🎓 2 h tutor':''}`}</span></div>
    ${T?`<div class="bar" style="margin-top:8px" title="Self-study logged today"><i style="width:${(Math.min(1,did/T)*100).toFixed(1)}%;background:var(--ok)"></i></div><div class="small muted" style="margin-top:3px">${tmFmt(did)} of ${tmFmt(T)} done${reached?' ✓':''} · the steps add up to about ${tmFmt(total)}</div>`:''}
    <div class="row" style="margin:8px 0">${tutChip}${steps}</div>
-   ${action}${!tutDay&&!tut?` <button class="chip" data-tutadd="${k}" style="margin-left:6px" title="Log a tutor session today">+ 🎓 tutor today</button>`:''}</div>`; }
+   ${action}${!tutDay&&!tut?` <button class="chip" data-tutadd="${k}" style="margin-left:6px" title="Log a tutor session today">+ 🎓 tutor today</button>`:''}${todayNotes()}</div>`; }
 function sessDone(k){ const st=sessState(); st.done[k]=Date.now(); save(); }
 function sessNext(){ const x=sessInfo().find(x=>!x.done), p=sessPlan(); if(!x){ go('home'); return; }
   if(x.k==='mis') startQuiz(shuffle(BANK.filter(q=>isDue(q.id)).map(q=>q.id)).slice(0,p.mis||10),'practice','Today · Mistakes due',{sess:'mis'});
   else if(x.k==='weak'){ const t=sessWeak(); startQuiz(smartPick(q=>q.test==='written'&&q.topic===t,p.weak),'practice','Today · Weak spot: '+topicName(t),{sess:'weak'}); }
   else if(x.k==='vocab'){ sessDone('vocab'); const m=['n','v','a'].find(x=>vsDueCountM(x))||'n', cc=vsWith(m,()=>vsCounts()); const lv=[1,2,3].find(l=>cc.dueL[l]+(l===3?cc.dueL[4]:0))||1; openVS(m,lv); toast('✍ Play through the cards due, then come back to the dashboard for the next step.'); }
+  else if(x.k==='gender'||x.k==='find'){ openNounsTab(x.k); naDrill.n=p[x.k]; naDrill.sess=x.k; }
   else if(x.k==='rules'){ sessDone('rules'); rQuiz=true; rOpen=false; rSort='need'; rCat='all'; rFocus=null; refTab='rules'; go('reference'); toast('🧠 About 5 minutes: say each rule from its question, then tap the card to check.'); }
   else startQuiz(shuffle([...smartPick(q=>q.test==='reading',p.mix/2),...smartPick(q=>q.test==='written',p.mix/2)]),'practice','Today · Mixed practice',{sess:'mix'}); }
 function sessMore(){ const n=sessMoreN(); startQuiz(shuffle([...smartPick(q=>q.test==='reading',n/2),...smartPick(q=>q.test==='written',n/2)]),'practice','Today · Keep going',{}); }
