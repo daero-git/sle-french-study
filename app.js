@@ -898,7 +898,7 @@ const vpDate=d=>new Date(d*DAY+12*36e5).toLocaleDateString(undefined,{month:'sho
 let vpView='w';
 // Nick's plan (2026-12-19): 150 h of French by the SLE test on 10 March 2027. 18 h done before tracking started on 19 Dec
 // (14 h tutoring + ~20 min a day self-study since 7 Dec). Tutor 2 h Mon–Thu from 4 Jan. Self-study 30 min on weekdays,
-// 75 min on weekends; Christmas Eve, Christmas, Boxing Day and New Year's Day off. Status: under 30 min red, 30–60 yellow, 1 h+ green.
+// 75 min on weekends; Christmas Eve, Christmas, Boxing Day and New Year's Day off. Status: under 30 min red, 30–45 yellow, 45 min+ green (changed from 1 h+ the same day).
 // Goal raised to 175 h the same day; to reach it the default plan is 60 min weekdays / 75 min weekends. Goal and minutes are
 // editable in the ⏱ Time view (S.plan, merged on sync by latest change).
 const PLAN={from:'2026-10-30', test:'2027-03-10', goalH:175, baseH:18, track:'2026-12-19', tutorFrom:'2027-01-04', wk:60, we:75,
@@ -912,8 +912,8 @@ const planTutor=k=>k>=PLAN.tutorFrom&&k<PLAN.test&&[1,2,3,4].includes(kDate(k).g
 const planWeekend=k=>[0,6].includes(kDate(k).getDay());
 function planMin(k){ if(k>=PLAN.test||planOff(k)) return 0; return (planTutor(k)?120:0)+(planWeekend(k)?PLAN.we:PLAN.wk); }
 // Status of a day: 'r' under 30 min, 'y' 30–60, 'g' 1 h+, 'off' a planned day off (unless you studied 30+ min), 'none' before tracking
-function dayStatus(k,ms){ const m=ms/60000; if(k<PLAN.track&&!ms) return 'none'; if(planOff(k)&&m<30) return 'off'; return m<30?'r':m<60?'y':'g'; }
-const ST_TXT={r:'✗ under 30 min',y:'◐ 30–60 min',g:'✓ 1 h or more',off:'🎄 day off',none:'before tracking'};
+function dayStatus(k,ms){ const m=ms/60000; if(k<PLAN.track&&!ms) return 'none'; if(planOff(k)&&m<30) return 'off'; return m<30?'r':m<45?'y':'g'; }
+const ST_TXT={r:'✗ under 30 min',y:'◐ 30–45 min',g:'✓ 45 min or more',off:'🎄 day off',none:'before tracking'};
 const hFmt=ms=>{ const h=ms/3600e3; return (h>=10?Math.round(h):Math.round(h*10)/10)+' h'; };
 function goalInfo(){ const T=tmDays(), today=tmKey(Date.now()), H=3600e3;
   let done=PLAN.baseH*H; for(const [k,ms] of Object.entries(T)) if(k>=PLAN.track&&k<PLAN.test) done+=ms;
@@ -970,7 +970,7 @@ function timeView(){
   const vals=keys.map(k=>k<=today?(T[k]||0)/60000:0), ghost=keys.map(k=>k>=today?planMin(k):0), cls=keys.map(k=>'st-'+dayStatus(k,T[k]||0));
   const tips=keys.map((k,i)=>{ const ms=T[k]||0, st=dayStatus(k,ms); return `<b>${tmDate(kDate(k).getTime())}</b>${k<=today?`<div>${ms?tmFmt(ms):'nothing logged'}${(S.tm.tutor[k]||{}).on?' (incl. 🎓 2 h)':''}</div><div>${ST_TXT[st]}</div>`:''}${k>=PLAN.track&&k<PLAN.test?`<div class="muted">plan: ${planOff(k)?'day off':tmFmt(planMin(k)*60000)+(planTutor(k)?' (🎓 tutor)':'')}</div>`:''}`; });
   const daily=`<h3 style="margin:12px 0 2px">Time per day</h3><div class="row small vpleg"><span><i class="st-r"></i>${ST_TXT.r}</span><span><i class="st-y"></i>${ST_TXT.y}</span><span><i class="st-g"></i>${ST_TXT.g}</span><span><i class="chghost"></i>plan for days to come</span></div>
-    ${barChart('day',keys,vals,cls,tips,{h:170,min:60,step:m=>m<=120?30:60,fmt:v=>v?(v>=60?v/60+' h':v+'m'):'0',ghost,refs:[[30,'30 min'],[60,'1 h']],label:'Minutes of French per day since 30 October, coloured red under 30 minutes, yellow 30 to 60, green 1 hour or more'})}`;
+    ${barChart('day',keys,vals,cls,tips,{h:170,min:60,step:m=>m<=120?30:60,fmt:v=>v?(v>=60?v/60+' h':v+'m'):'0',ghost,refs:[[30,'30 min'],[45,'45 min']],label:'Minutes of French per day since 30 October, coloured red under 30 minutes, yellow 30 to 45, green 45 minutes or more'})}`;
   const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th><th>Status</th><th>Plan</th><th>Total</th></tr>${ck.filter(k=>k<=today).reverse().map(k=>{ const i=ck.indexOf(k); return `<tr><td>${tmDate(kDate(k).getTime())}</td><td>${T[k]?tmFmt(T[k]):'–'}</td><td>${ST_TXT[dayStatus(k,T[k]||0)]}</td><td>${planOff(k)?'off':tmFmt(planMin(k)*60000)}</td><td>${hFmt(you[i])}</td></tr>`; }).join('')}</table></details>`;
   const ed=`<div class="row small" style="margin-top:8px;gap:12px"><span class="muted">Plan:</span><label>Goal <input type="number" data-plan="goalH" min="20" max="500" value="${PLAN.goalH}" style="width:60px"> h</label><label>Self-study <input type="number" data-plan="wk" min="0" max="300" value="${PLAN.wk}" style="width:56px"> min on weekdays</label><label><input type="number" data-plan="we" min="0" max="400" value="${PLAN.we}" style="width:56px"> min on weekends</label><span class="muted">+ 🎓 2 h Mon–Thu from 4 Jan</span></div>`;
   return head+cum+daily+tbl+ed; }
