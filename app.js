@@ -61,8 +61,10 @@ function mergeS(a,b){
   o.learn={...(b.learn||{})}; for(const [k,r] of Object.entries(a.learn||{})) if(!o.learn[k]||(r.t||0)>=(o.learn[k].t||0)) o.learn[k]=r;
   o.oral={...(b.oral||{})}; for(const [k,r] of Object.entries(a.oral||{})) if(!o.oral[k]||(r.t||0)>=(o.oral[k].t||0)) o.oral[k]=r;
   o.rmem={...(b.rmem||{})}; for(const [k,r] of Object.entries(a.rmem||{})) if(!o.rmem[k]||(r.t||0)>=(o.rmem[k].t||0)) o.rmem[k]=r;
-  for(const K of ['vs','vv']) if(a[K]||b[K]){ const A=a[K]||{}, B=b[K]||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const m=o[K]={...nw,w:{...(B.w||{})}}; for(const [k,r] of Object.entries(A.w||{})) if(!m.w[k]||(r.t||0)>=(m.w[k].t||0)) m.w[k]=r;
+  for(const K of ['vs','vv','va']) if(a[K]||b[K]){ const A=a[K]||{}, B=b[K]||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const m=o[K]={...nw,w:{...(B.w||{})}}; for(const [k,r] of Object.entries(A.w||{})) if(!m.w[k]||(r.t||0)>=(m.w[k].t||0)) m.w[k]=r;
     m.days={...(B.days||{})}; for(const [k,n] of Object.entries(A.days||{})) m.days[k]=Math.max(n,m.days[k]||0); m.en={...(B.en||{}),...(A.en||{})}; m.aen={...(B.aen||{}),...(A.aen||{})}; }
+  if(a.tm||b.tm){ const A=a.tm||{}, B=b.tm||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const sm=new Map(); for(const x of [...(B.s||[]),...(A.s||[])]) sm.set(x[0],x);
+    const del={...(B.del||{}),...(A.del||{})}; o.tm={on:nw.on||null,t:nw.t,del,s:[...sm.values()].filter(x=>!del[x[0]]).sort((x,y)=>x[0]-y[0])}; }
   if(a.na||b.na) o.na=(a.na&&b.na)?((a.na.t||0)>=(b.na.t||0)?a.na:b.na):(a.na||b.na);
   if(a.sess||b.sess){ const A=a.sess||{}, B=b.sess||{}; o.sess=A.day===B.day?{day:A.day,done:{...(B.done||{}),...(A.done||{})}}:((A.day||'')>(B.day||'')?A:B); }
   o.lookups=[...new Set([...(a.lookups||[]),...(b.lookups||[])])].slice(0,60);
@@ -777,7 +779,7 @@ function gameStats(){
   const xp={reading:0,written:0}, perDay={}, cnt={}; let fastOk=0, total=0;
   for(const [id,h] of Object.entries(S.ans)){ const q=byId[id]; if(!q)continue; h.forEach((a,i)=>{ const x=xpForAnswer(q,h,i); xp[q.test]+=x; const k=dayKey(a.t); perDay[k]=(perDay[k]||0)+x; cnt[k]=(cnt[k]||0)+1; total++; if(i===0&&a.ok&&a.ms&&a.ms<=(q.test==='reading'?108e3:98e3))fastOk++; }); }
   for(const e of S.exams){ const x=xpForExam(e); xp[e.test]+=x; const k=dayKey(e.t); perDay[k]=(perDay[k]||0)+x; }
-  const vocab=S.words.length*3+S.words.reduce((a,e)=>a+2*(e.box||0),0)+[...Object.values((S.vs||{}).w||{}),...Object.values((S.vv||{}).w||{})].reduce((a,r)=>a+2*(r.h||[]).filter((x,i,H)=>x.ok&&(i===0||dayKey(H[i-1].t)!==dayKey(x.t))).length+(r.known?20:0),0);
+  const vocab=S.words.length*3+S.words.reduce((a,e)=>a+2*(e.box||0),0)+[...Object.values((S.vs||{}).w||{}),...Object.values((S.vv||{}).w||{}),...Object.values((S.va||{}).w||{})].reduce((a,r)=>a+2*(r.h||[]).filter((x,i,H)=>x.ok&&(i===0||dayKey(H[i-1].t)!==dayKey(x.t))).length+(r.known?20:0),0);
   // streak: consecutive days with 10+ answers, ending today (or yesterday if today isn't done yet)
   let streak=0, d=new Date(); if((cnt[dayKey(d)]||0)<10) d.setDate(d.getDate()-1);
   while((cnt[dayKey(d)]||0)>=10){streak++;d.setDate(d.getDate()-1);}
@@ -883,6 +885,7 @@ function vpSeries(lv){
   for(const r of Object.values(S.vs.w)){ const t=tOf(r); if(!t) continue; ev.n.push(t);
     (r.done||[]).forEach((a,i)=>{ const ta=Math.max(t,(r.dt||[])[i]||t); if(!firstAdj[a]||ta<firstAdj[a]) firstAdj[a]=ta; }); }
   for(const r of Object.values(S.vv.w)){ const t=tOf(r); if(t) ev.v.push(t); }
+  for(const [a,r] of Object.entries(S.va.w)){ const t=tOf(r); if(t&&(!firstAdj[a]||t<firstAdj[a])) firstAdj[a]=t; }   // 🎨 Adjectives drill (2026-12-19)
   ev.a=Object.values(firstAdj);
   const all=[...ev.n,...ev.v,...ev.a]; if(!all.length) return null;
   const d0=Math.min(vsDay(Math.min(...all)),vsDay()-6), d1=vsDay(), days=[];
@@ -905,7 +908,7 @@ function progressCard(){
   const ends=D.s.map(([nm,v,c])=>({nm,c,v:v[n-1],y:Y(v[n-1])})).sort((a,b)=>a.y-b.y); for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<13) ends[i].y=ends[i-1].y+13;
   const lines=D.s.map(([nm,v,c])=>`<path d="${v.map((y,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(y).toFixed(1)).join('')}" class="vpl ${c}"/><circle cx="${X(n-1)}" cy="${Y(v[n-1])}" r="4" class="vpd ${c}"/>`).join('');
   const lab=ends.map(e=>`<text x="${W-mr+8}" y="${e.y+4}" class="vplab">${e.nm} ${e.v}</text>`).join('');
-  const legend=`<div class="row small vpleg">${D.s.map(([nm,,c])=>`<span><i class="${c}"></i>${nm}</span>`).join('')}<span class="muted">${lvl[vpLv]}: nouns and verbs that reached it · adjectives completed in a sentence on those nouns</span></div>`;
+  const legend=`<div class="row small vpleg">${D.s.map(([nm,,c])=>`<span><i class="${c}"></i>${nm}</span>`).join('')}<span class="muted">${lvl[vpLv]}: nouns and verbs that reached it · adjectives completed in a sentence on those nouns, or that reached it in 🎨 Adjectives</span></div>`;
   const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th>${D.s.map(x=>`<th>${x[0]}</th>`).join('')}</tr>${D.days.map((d,i)=>[d,i]).reverse().slice(0,30).map(([d,i])=>`<tr><td>${vpDate(d)}</td>${D.s.map(x=>`<td>${x[1][i]}</td>`).join('')}</tr>`).join('')}</table></details>`;
   return `<div class="card vpc">${head}${legend}<div class="vpwrap"><svg viewBox="0 0 ${W} ${H}" class="vpsvg" role="img" aria-label="Nouns, verbs and adjectives learned over time">${grid}${xl}${lines}${lab}<line id="vpx" class="vpx" y1="${mt}" y2="${H-mb}" x1="-9" x2="-9"/><rect id="vphit" x="${ml}" y="${mt}" width="${W-ml-mr}" height="${H-mt-mb}" fill="transparent"/></svg><div id="vptip" class="vptip" hidden></div></div>${tbl}</div>`;
 }
@@ -918,6 +921,75 @@ function bindProgress(){
     tip.hidden=false; tip.innerHTML=`<b>${vpDate(D.days[i])}</b>${D.s.map(([nm,v,c])=>`<div><i class="${c}"></i>${nm} <b>${v[i]}</b></div>`).join('')}`;
     const left=x*b.width/W; tip.style.left=Math.min(b.width-130,Math.max(0,left+10))+'px'; };
   hit.onmousemove=show; hit.ontouchstart=e=>show(e.touches[0]); hit.onmouseleave=()=>{ tip.hidden=true; xl.setAttribute('x1',-9); xl.setAttribute('x2',-9); };
+}
+// ---------- ⏱ Study timer (added 2026-12-19, Nick's request) ----------
+// Start / stop from the header button. Sessions are saved as [start, end] in S.tm.s (merged on sync/import; deleted
+// sessions are kept as S.tm.del[start] so a sync doesn't bring them back). A running timer survives a reload (S.tm.on).
+// Time per day is split at midnight. The Dashboard card shows today, the last 7 days, the daily average and a 30-day chart.
+S.tm=S.tm||{}; S.tm.s=S.tm.s||[]; S.tm.del=S.tm.del||{}; S.tm.on=S.tm.on||null;
+let tmH=null;
+const tmKey=t=>{const d=new Date(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const tmMid=(t,k)=>{const d=new Date(t); return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(k||0)).getTime();};
+function tmDays(){ const acc={}; const add=(a,b)=>{ while(a<b){ const e=Math.min(b,tmMid(a,1)), k=tmKey(a); acc[k]=(acc[k]||0)+e-a; a=e; } };
+  for(const [a,b] of S.tm.s) add(a,b); if(S.tm.on) add(S.tm.on,Date.now()); return acc; }
+function tmFmt(ms){ const m=Math.floor(ms/60000); return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0'); }
+function tmClock(ms){ const s=Math.floor(ms/1000), h=Math.floor(s/3600), m=Math.floor(s/60)%60, x=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0'); }
+const tmHm=t=>new Date(t).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+const tmSave=()=>{ S.tm.t=Date.now(); save(); };
+function tmToggle(){ const now=Date.now();
+  if(S.tm.on){ let end=now; const dur=now-S.tm.on;
+    if(dur>3*3600e3){ const k=prompt(`The timer has been running for ${tmFmt(dur)} (since ${new Date(S.tm.on).toLocaleString()}). If you forgot to stop it, how many minutes should count?`,Math.round(dur/60000));
+      if(k===null) return; const n=parseFloat(k); if(!(n>=0)) return; end=S.tm.on+Math.min(dur,n*60000); }
+    if(end-S.tm.on>=10000) S.tm.s.push([S.tm.on,end]);
+    const len=end-S.tm.on; S.tm.on=null; tmSave(); toast(len>=10000?`⏱ Saved ${tmFmt(len)}. Today: ${tmFmt(tmDays()[tmKey(now)]||0)}`:'⏱ Timer stopped (under 10 seconds, not saved)'); }
+  else { S.tm.on=now; tmSave(); toast('⏱ Timer started. Bon travail!'); }
+  tmUpd(); if(view==='home') render(); }
+function tmUpd(){ const b=document.getElementById('tmbtn'), now=Date.now(), today=tmDays()[tmKey(now)]||0;
+  if(b){ b.classList.toggle('on',!!S.tm.on); b.textContent=S.tm.on?`⏸ ${tmClock(now-S.tm.on)} · today ${tmFmt(today)}`:`⏱ Start timer${today>=60000?` · today ${tmFmt(today)}`:''}`;
+    b.title=S.tm.on?'Stop the study timer':'Start the study timer: press it when you begin French practice, and again when you stop. Time per day is on the Dashboard.'; }
+  const t=document.getElementById('tmnow'); if(t) t.textContent=tmFmt(today);
+  if(S.tm.on&&!tmH) tmH=setInterval(tmUpd,1000); if(!S.tm.on&&tmH){ clearInterval(tmH); tmH=null; } }
+{ const b=document.getElementById('tmbtn'); if(b) b.onclick=tmToggle; }
+// Last n days, oldest first: [{k, d (midnight), ms}]
+function tmSeries(n){ const D=tmDays(), out=[]; for(let i=n-1;i>=0;i--){ const d=tmMid(Date.now(),-i); out.push({k:tmKey(d),d,ms:D[tmKey(d)]||0}); } return out; }
+const tmDate=d=>new Date(d).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+function tmCard(){
+  const now=Date.now(), D=tmDays(), today=D[tmKey(now)]||0, L30=tmSeries(30), L7=L30.slice(-7), w7=L7.reduce((a,x)=>a+x.ms,0);
+  const first=Object.keys(D).sort()[0], since=first?L30.findIndex(x=>x.k>=first):-1, used=since<0?[]:L30.slice(since), avg=used.length?used.reduce((a,x)=>a+x.ms,0)/used.length:0;
+  let streak=0; for(let i=L30.length-1;i>=0;i--){ if(L30[i].ms>=60000) streak++; else if(i<L30.length-1) break; }   // today doesn't break it yet
+  const btn=`<button class="btn${S.tm.on?' secondary':''}" data-tm="go">${S.tm.on?'⏸ Stop the timer':'⏱ Start the timer'}</button>`;
+  const head=`<div class="row"><h2 style="margin:0;margin-right:auto">⏱ Study time</h2>${btn}</div>`;
+  if(!S.tm.s.length&&!S.tm.on) return `<div class="card tmc">${head}<p class="small muted">Press <b>⏱ Start timer</b> (top of every page) when you begin French practice, and press it again when you stop. Your time per day shows up here. <button class="chip" data-tm="add">+ Add time by hand</button></p></div>`;
+  const stat=(v,l,id)=>`<div><div class="tmbig"${id?` id="${id}"`:''}>${v}</div><div class="small muted">${l}</div></div>`;
+  // 30-day bar chart: one series (minutes per day), so one colour and no legend
+  const W=640,H=150,ml=34,mr=8,mt=8,mb=22, n=L30.length, slot=(W-ml-mr)/n, bw=slot-2, mx=Math.max(10,...L30.map(x=>x.ms/60000));
+  const step=mx<=20?5:mx<=60?15:mx<=120?30:60, top=Math.ceil(mx/step)*step, Y=v=>mt+(H-mt-mb)*(1-v/top);
+  let g=''; for(let v=0;v<=top;v+=step) g+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" class="vpg"/><text x="${ml-6}" y="${Y(v)+3.5}" text-anchor="end" class="vpt">${v}</text>`;
+  const bar=(x,y0,y1)=>{ const h=y0-y1, r=Math.min(4,h,bw/2); return `M${x} ${y0}V${y1+r}Q${x} ${y1} ${x+r} ${y1}H${x+bw-r}Q${x+bw} ${y1} ${x+bw} ${y1+r}V${y0}Z`; };
+  let bars='', xl=''; L30.forEach((x,i)=>{ const X=ml+i*slot+1, m=x.ms/60000;
+    if(m>0) bars+=`<path d="${bar(X,Y(0),Math.min(Y(0)-1,Y(m)))}" class="tmbar" data-i="${i}"/>`;
+    bars+=`<rect x="${X-1}" y="${mt}" width="${slot}" height="${H-mt-mb}" class="tmhit" data-i="${i}"/>`;
+    if(i===n-1||(n-1-i)%7===0) xl+=`<text x="${X+bw/2}" y="${H-6}" text-anchor="middle" class="vpt">${i===n-1?'today':new Date(x.d).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</text>`; });
+  const sess=S.tm.s.map((x,i)=>[x,i]).filter(([x])=>tmKey(x[0])===tmKey(now)||tmKey(x[1])===tmKey(now));
+  const chips=sess.map(([x])=>`<span class="chip" style="cursor:default">${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')+(S.tm.on?`<span class="chip on" style="cursor:default">${tmHm(S.tm.on)}– now (running)</span>`:'');
+  const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th></tr>${[...L30].reverse().map(x=>`<tr><td>${tmDate(x.d)}</td><td>${x.ms?tmFmt(x.ms):'–'}</td></tr>`).join('')}</table></details>`;
+  return `<div class="card tmc">${head}
+    <div class="row" style="margin:10px 0;gap:28px">${stat(tmFmt(today),'today','tmnow')}${stat(tmFmt(w7),'last 7 days')}${stat(tmFmt(avg),`a day on average (${used.length<30?'since you started':'last 30 days'})`)}${stat(streak,`day${streak===1?'':'s'} in a row`)}</div>
+    <div class="vpwrap"><svg viewBox="0 0 ${W} ${H}" class="vpsvg" role="img" aria-label="Minutes of French practice per day, last 30 days">${g}${bars}${xl}</svg><div id="tmtip" class="vptip" hidden></div></div>
+    <div class="small muted">Minutes per day, last 30 days.</div>
+    <div class="small" style="margin-top:8px"><b>Today's sessions:</b><div class="tmsess">${chips||'<span class="muted">none yet</span>'}<button class="chip" data-tm="add">+ Add time by hand</button></div></div>${tbl}</div>`;
+}
+function bindTm(){
+  $app.querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{ if(b.dataset.tm==='go') return tmToggle();
+    const k=prompt('Minutes of French practice to add for today (time you studied without the timer):',''); const m=parseFloat(k); if(!(m>0)) return;
+    const end=Date.now(), st=Math.max(tmMid(end),end-m*60000); S.tm.s.push([st,end]); S.tm.s.sort((a,b)=>a[0]-b[0]); tmSave(); tmUpd(); render(); });
+  $app.querySelectorAll('[data-tmdel]').forEach(b=>b.onclick=()=>{ const st=+b.dataset.tmdel, x=S.tm.s.find(y=>y[0]===st); if(!x||!confirm(`Delete the session ${tmHm(x[0])}–${tmHm(x[1])} (${tmFmt(x[1]-x[0])})?`)) return;
+    S.tm.s=S.tm.s.filter(y=>y[0]!==st); S.tm.del[st]=Date.now(); tmSave(); tmUpd(); render(); });
+  const tip=document.getElementById('tmtip'); if(!tip) return; const L=tmSeries(30), svg=tip.previousElementSibling;
+  $app.querySelectorAll('.tmhit').forEach(h=>{ const i=+h.dataset.i, show=()=>{ const b=svg.getBoundingClientRect(), hb=h.getBoundingClientRect();
+      $app.querySelectorAll('.tmbar').forEach(p=>p.classList.toggle('hov',+p.dataset.i===i));
+      tip.hidden=false; tip.innerHTML=`<b>${tmDate(L[i].d)}</b><div>${L[i].ms?tmFmt(L[i].ms):'no practice timed'}</div>`; tip.style.left=Math.min(b.width-140,Math.max(0,hb.left-b.left+hb.width))+'px'; };
+    h.onmouseenter=show; h.ontouchstart=show; h.onmouseleave=()=>{ tip.hidden=true; $app.querySelectorAll('.tmbar').forEach(p=>p.classList.remove('hov')); }; });
 }
 // ---------- 🎯 Assessment priorities, tracked on the Dashboard (moved from the study guide 2026-12-16) ----------
 const READ_PRIO=[['inference','Inference: what the text implies'],['paraphrase','Paraphrase: the option that says the same thing'],['detail','Finding a detail'],['main-idea','Main idea vs secondary ideas'],['purpose','Purpose of the text'],['cloze','Cloze: connectors and vocabulary in context'],['vocab','Precise vocabulary']];
@@ -957,14 +1029,14 @@ function home(){
       ${lastExam?`<p class="small">Last timed test: <b>${lastExam.score}/${lastExam.total}</b> → ${esc(lastExam.level)} <span class="muted">(${new Date(lastExam.t).toLocaleDateString()})</span></p>`:''}
       <div class="row" style="margin-top:12px"><button class="btn" data-smart="${test}">Smart practice (15)</button>${due?`<button class="btn secondary" data-due="${test}">Review ${due} mistake${due>1?'s':''}</button>`:''}</div></div>`;
   };
-  $app.innerHTML=`${sessCard()}${progressCard()}${typeof focusCard==='function'?focusCard():''}${todayCard()}${questCard()}<div class="grid">${card('reading')}${card('written')}</div>
+  $app.innerHTML=`${sessCard()}${tmCard()}${progressCard()}${typeof focusCard==='function'?focusCard():''}${todayCard()}${questCard()}<div class="grid">${card('reading')}${card('written')}</div>
   <div class="card small"><h2>How to use this</h2>
   <ol><li><b>Baseline:</b> take the official PSC Level Tests under <i>Timed tests</i> (60 min reading, 45 min written). They give a level using the PSC's own table. Only the first attempt is a true measure, because after that you'll remember the answers.</li>
   <li><b>Daily:</b> use <i>Smart practice</i>. It mixes questions you haven't seen, questions you missed, and your weakest topics. Every mistake shows why the right answer is right, why yours is wrong, and the relevant rule card.</li>
   <li><b>Mistakes</b> keep coming back until you get them right twice in a row.</li>
   <li><b>Exam rehearsal:</b> the simulated tests use the real-test format and are scored against the official SLE score bands.</li></ol>
   <p class="muted">The real tests are entirely in French: emails, memos, bulletins, report and research excerpts. Reading = fill-in-the-blank + questions about the text (50 scored, 90 min, C = 38+). Written = fill-in-the-blank + error identification (55 scored, 90 min, B = 31+, C = 43+). Each also has 10 unscored pilot questions. The original questions here are all in French to match. PSC sample levels marked "est." are estimates.</p></div>`;
-  bindToday(); bindQuest(); bindProgress(); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; } if(typeof bindFocus==='function') bindFocus();
+  bindToday(); bindQuest(); bindProgress(); bindTm(); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; } if(typeof bindFocus==='function') bindFocus();
   $app.querySelectorAll('[data-smart]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.smart,15),'practice','Smart practice'));
   $app.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>startQuiz(shuffle(BANK.filter(q=>q.test===b.dataset.due&&isDue(q.id)).map(q=>q.id)),'practice','Mistake review'));
   $app.querySelectorAll('[data-topic]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.test&&q.topic===b.dataset.topic,10),'practice','Drill: '+topicName(b.dataset.topic)));
@@ -1937,9 +2009,9 @@ document.addEventListener('keydown',e=>{ if(view!=='words'||wbTab!=='nouns'||naT
 // Only the first try of the day counts. A miss restarts the 2 days for that adjective and comes back later in the session.
 // Progress: S.vs = {w:{noun:{a, s:{f,n,def}, c, d, done:[], h:[{t,ok,a,fix}], intro, next, known, kr, skip, t}}, days:{day:new}, per, cap, en:{}, aen:{}, t}
 // Verbs (added 2026-12-12) use the same rules in S.vv, with 10 TENSES in place of the 10 adjectives (see the ✍ Verb practice block below).
-for(const K of ['vs','vv']){ S[K]=S[K]||{}; for(const k of ['w','days','en','aen']) S[K][k]=S[K][k]||{}; S[K].per=S[K].per||(K==='vs'?15:10); S[K].cap=S[K].cap||120; }
-let vsMode='n';                                  // 'n' = nouns (S.vs), 'v' = verbs (S.vv)
-const ST=()=>vsMode==='v'?S.vv:S.vs;
+for(const K of ['vs','vv','va']){ S[K]=S[K]||{}; for(const k of ['w','days','en','aen']) S[K][k]=S[K][k]||{}; S[K].per=S[K].per||(K==='vs'?15:K==='va'?10:10); S[K].cap=S[K].cap||120; }
+let vsMode='n';                                  // 'n' = nouns (S.vs), 'v' = verbs (S.vv), 'a' = adjectives (S.va, added 2026-12-19)
+const ST=()=>vsMode==='v'?S.vv:vsMode==='a'?S.va:S.vs;
 const vsWith=(m,f)=>{ const o=vsMode; vsMode=m; try{ return f(); } finally { vsMode=o; } };
 const VS_NEED=2, VS_ADJ=10, VS_ROUND=20;
 // Levels (2026-12-16, Nick's design): 1 = being introduced (same sentence, right on 2 days in a row) → 2 (right on 3 days in a row,
@@ -1948,7 +2020,7 @@ const VS_NEED=2, VS_ADJ=10, VS_ROUND=20;
 const VS_L2=3;
 const VS_LV=[null,{i:'🌱',n:'Level 1',t:'Being introduced'},{i:'📈',n:'Level 2',t:'Building up'},{i:'🌳',n:'Level 3',t:'Consolidating'},{i:'✓',n:'Known',t:'Known'}];
 const vsLevel=r=>r.known?4:(r.lv||1);
-function vsMigrate(){ for(const K of ['vs','vv']) for(const r of Object.values(S[K].w)){
+function vsMigrate(){ for(const K of ['vs','vv','va']) for(const r of Object.values(S[K].w)){
   if(!r.dt){ r.dt=r.done.map(a=>{ const h=(r.h||[]).filter(x=>x.ok&&x.a===a); return h.length?h[h.length-1].t:(r.intro||r.t); }); }
   if(r.lv==null){ const n=r.done.length; r.lv=r.known||n>=3?3:n>=1?2:1; if(r.lv===2) r.s2=n-1; r.lt={}; if(n>=1) r.lt[2]=r.dt[0]; if(r.lv===3) r.lt[3]=r.dt[Math.min(2,n-1)]; }
   r.lt=r.lt||{}; } }
@@ -2058,7 +2130,40 @@ function vvQueue(){ const seen=new Set(Object.keys(S.vv.w)), out=[];
   for(const v of [...myVerbs()].reverse().map(vvInf)) if(!seen.has(v)&&!out.includes(v)&&vvOk(v)) out.push(v);   // your saved verbs first, oldest first
   for(const v of Object.keys(VV.v)) if(!seen.has(v)&&!out.includes(v)&&vvOk(v)) out.push(v);
   return out; }
-// The two drills, as seen by the shared scheduling / screens
+// ===== 🎨 Adjective practice (added 2026-12-19, Claude): same levels as nouns and verbs, with 10 NOUNS as the contexts =====
+// You type the adjective agreed with its noun (gender + number), the tutor's priorities 2 and 3. Each adjective is drilled with
+// the nouns that use it most in real French (corpus lists in nouns_common.js), feminine and masculine nouns taken in turn.
+// Progress: S.va (same shape as S.vs; r.a = the noun of the current sentence). English: enAdj / enNoun, shared with the nouns drill.
+let VA_IX=null, VA_ALL=null;
+function vaIndex(){ if(VA_IX) return VA_IX; const ix={};
+  for(const w of allNouns()){ const I=nounInfo(w); if(!I||(I.g!=='m'&&I.g!=='f')||I.plOnly||!enNoun(w)) continue; adjsFor(w).forEach((a,i)=>(ix[a]=ix[a]||[]).push([w,i])); }
+  for(const a in ix) ix[a]=ix[a].sort((x,y)=>x[1]-y[1]).map(x=>x[0]);   // nouns where this adjective ranks highest first
+  return VA_IX=ix; }
+// The nouns an adjective is drilled with: feminine and masculine in turn, most common first
+function vaNouns(a){ const L=vaIndex()[a]||[], F=L.filter(w=>nounInfo(w).g==='f'), M=L.filter(w=>nounInfo(w).g==='m'), out=[];
+  for(let i=0;i<Math.max(F.length,M.length);i++){ if(F[i]) out.push(F[i]); if(M[i]) out.push(M[i]); } return out; }
+const vaOk=a=>{ if(VS_NOADJ.has(a)||isOrd(a)||!enAdj(a)||new Set(adjForms(a).slice(0,4)).size<2) return false; const L=vaIndex()[a]||[]; const f=L.filter(w=>nounInfo(w).g==='f').length;
+  return L.length>=VS_ADJ&&f>=3&&L.length-f>=3; };
+// Adjectives saved in ★ All words (any form: « nouvelle » → nouveau)
+function myAdjs(){ const out=[];
+  for(const e of S.words){ if(wordPos(e)!=='other') continue; const w=String(e.w||'').toLowerCase().replace(/’/g,"'").replace(/\s*\([^)]*\)/g,'').split(' / ')[0].trim(); if(!w||/\s/.test(w)) continue;
+    const C=[w,w.replace(/s$/,''),w.replace(/e$/,''),w.replace(/es$/,''),w.replace(/ve?s?$/,'f'),w.replace(/se?s?$/,'x'),w.replace(/elle?s?$/,'eau'),w.replace(/aux$/,'al'),w.replace(/([nl])\1es?$/,'$1')];
+    const a=C.find(c=>c&&(((DICT[c]||{}).e||[]).some(x=>x[0]==='adj.')||NA.forms[c])&&adjForms(c).includes(w)); if(a&&!out.includes(a)) out.push(a); }
+  return out; }
+function vaQueue(){ const seen=new Set(Object.keys(S.va.w)), out=[];
+  for(const a of [...myAdjs()].reverse()) if(!seen.has(a)&&!out.includes(a)&&vaOk(a)) out.push(a);   // your saved adjectives first, oldest first
+  if(!VA_ALL){ const ix=vaIndex(); VA_ALL=Object.keys(ix).filter(vaOk).sort((x,y)=>ix[y].length-ix[x].length); }
+  for(const a of VA_ALL) if(!seen.has(a)&&!out.includes(a)) out.push(a);
+  return out; }
+function vaSpec(a,w){ const I=nounInfo(w), f=rnd(VS_FR); return {f:f[0], n:I.sg?'s':Math.random()<0.5?'p':'s', def:f[3]&&Math.random()<0.4}; }
+function vaSentence(a,w,s){
+  const I=nounInfo(w), F=VS_FR.find(x=>x[0]===s.f)||VS_FR[0], p=nounPhrase(w,a,s.n,s.def,nkind(w),false), fr=F[1](p.txt,s.n);
+  const m=p.txt.match(new RegExp("(^|[\\s'])("+p.form.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+")(?=[\\s.]|$)")), at=fr.indexOf(p.txt)+(m?m.index+m[1].length:0);
+  const hid=/^(l'|les|des|de|d')$/.test(p.art);     // the article doesn't show the gender: say it
+  return {pre:fr.slice(0,at), ans:p.form, post:fr.slice(at+p.form.length), en:vsSentence(w,a,s).en, a:w, form:p.form,
+    tag:hid?`« ${w} » is ${I.g==='f'?'feminine':'masculine'}`:''}; }
+const vaForms=a=>{ const F=adjForms(a); return [['m.',F[0]],['f.',F[1]],['m. pl.',F[2]],['f. pl.',F[3]]].map(([k,f])=>`${k} ${markAgr(f,F[0])}`).join(' · ')+(F[4]&&F[4]!==F[0]?` · before a vowel: ${markAgr(F[4],F[0])}`:''); };
+// The drills, as seen by the shared scheduling / screens
 const VS_MODES={
   n:{L:{w:'noun',ws:'nouns',c:'adjective',cs:'adjectives'}, ctxs:w=>vsAdjs(w), spec:w=>vsSpec(w), sent:(w,a,s)=>vsSentence(w,a,s), queue:()=>vsQueueNouns(), cname:a=>a,
      gloss:w=>enNoun(w)||'', head:w=>defArt(w,nounInfo(w).g)+w,
@@ -2075,7 +2180,15 @@ const VS_MODES={
      fix:(w)=>{ const ne=prompt(`English for « ${w} » (the verb without "to"; its first word is the one conjugated, e.g. "take part"):`,vvEn(w)||''); if(ne!=null&&ne.trim()) S.vv.en[w]=ne.trim().replace(/^to /i,'');
        const oe=prompt(`English for the words after the verb (« ${vvObj(w).fr||'—'} »), or leave empty:`,vvObj(w).en); if(oe!=null) S.vv.aen[w]=oe.trim(); },
      help:`Type the missing verb, everything except the subject: « avons fini », « me souviendrai », « soient partis ». The English underneath gives the verb and the tense, and the tense name is shown too.`,
-     order:`Your own verbs from ★ All words come first, then about 360 common verbs (the key verbs from the study guide first).`}};
+     order:`Your own verbs from ★ All words come first, then about 360 common verbs (the key verbs from the study guide first).`},
+  a:{L:{w:'adjective',ws:'adjectives',c:'noun',cs:'nouns'}, ctxs:a=>vaNouns(a), spec:(a,w)=>vaSpec(a,w), sent:(a,w,s)=>vaSentence(a,w,s), queue:()=>vaQueue(), cname:w=>defArt(w,nounInfo(w).g)+w,
+     gloss:a=>enAdj(a)||'', head:a=>a,
+     info:(a,s)=>{ const g=nounInfo(s.a).g; return `« ${esc(a)} » = ${esc(enAdj(a,s.a)||'')} · ${esc(defArt(s.a,g)+s.a)} = ${esc(enNoun(s.a)||'')} (${g==='f'?'feminine':'masculine'})<div>${vaForms(a)}</div>`; },
+     ctxChip:(a,w)=>nounPhrase(w,a,'s',false,nkind(w)).txt, ctxTitle:(a,w)=>enNoun(w)||'', openLabel:'🏷 The noun and its adjectives', open:a=>{ const r=S.va.w[a]; openNounsTab('nouns',r?r.a:undefined); },
+     fix:(a,s)=>{ const ae=prompt(`English for the adjective « ${a} »:`,enAdj(a)||''); if(ae!=null&&ae.trim()) S.vs.aen[a]=ae.trim();
+       const ne=prompt(`English for « ${s.a} » (the noun, singular):`,enNoun(s.a)||''); if(ne!=null&&ne.trim()) S.vs.en[s.a]=ne.trim(); },
+     help:`Type the missing adjective, agreed with its noun: masculine or feminine, singular or plural (« importante », « nouvel », « nouvelles »). The English underneath tells you which adjective. When the article hides the noun's gender (l', les, des), it's shown under the sentence.`,
+     order:`Your own adjectives from ★ All words come first, then the adjectives used with the most nouns.`}};
 const VSM=()=>VS_MODES[vsMode];
 // --- Scheduling ---
 function vsIntro(w){ const A=VSM().ctxs(w); const r=ST().w[w]={a:A[0],s:VSM().spec(w,A[0]),c:0,d:null,done:[],h:[],intro:Date.now(),next:vsDay(),t:Date.now()}; const k=vsDay(); ST().days[k]=(ST().days[k]||0)+1; return r; }
@@ -2131,7 +2244,7 @@ function vsView(){
   if(vsq){ vsMode=vsq.m; return vsDrill(); }
   const M=VSM(), L=M.L, SS=ST(), c=vsCounts(), total=c.known.length+c.l1.length+c.l2.length+c.l3.length, left=vsQueueNew().length;
   const dueN=m=>vsWith(m,()=>vsCounts().due);
-  const modes=`<div class="row" style="margin-bottom:10px">${[['n','🏷 Nouns'],['v','📚 Verbs']].map(([m,l])=>{const n=dueN(m); return `<button class="btn ${vsMode===m?'':'secondary'}" data-vsm="${m}">${l}${n?` (${n} due)`:''}</button>`;}).join('')}</div>`;
+  const modes=`<div class="row" style="margin-bottom:10px">${[['n','🏷 Nouns'],['v','📚 Verbs'],['a','🎨 Adjectives']].map(([m,l])=>{const n=dueN(m); return `<button class="btn ${vsMode===m?'':'secondary'}" data-vsm="${m}">${l}${n?` (${n} due)`:''}</button>`;}).join('')}</div>`;
   const prog=r=>{const lv=vsLevel(r); return lv===4?'✓':lv===1?r.c+'/'+VS_NEED:lv===2?(r.s2||0)+'/'+VS_L2:r.done.length+'/'+VS_ADJ;};
   const chip=([w,r])=>`<button class="chip vschip${vsSel===w?' on':''}${vsDue(r)?' vsdue':''}" data-vsw="${esc(w)}" title="${esc(M.gloss(w))}${vsDue(r)?' · due today':''}">${esc(w)} <span class="muted small">${prog(r)}</span></button>`;
   const grp=(t,Lst,note)=>`<div class="card"><h3 style="margin:0 0 4px">${t} <span class="muted small">(${Lst.length})</span></h3><p class="small muted" style="margin:0 0 6px">${note}</p>${Lst.length?Lst.sort((a,b)=>vsDue(b[1])-vsDue(a[1])||b[1].done.length-a[1].done.length||a[0].localeCompare(b[0],'fr')).map(chip).join(' '):'<span class="muted small">None yet.</span>'}</div>`;
@@ -2152,7 +2265,7 @@ function vsView(){
     <div class="vslvs">
      ${lvCard(1,`Same sentence until it's right on <b>${VS_NEED} days in a row</b> → Level 2. New ${L.ws} come in here.`)}
      ${lvCard(2,`Right on <b>${VS_L2} days in a row</b>, with a <b>new sentence each day</b> → Level 3. A miss restarts the streak.`)}
-     ${lvCard(3,`A new ${L.c} every ${VS_NEED} right days, with growing gaps, until ${VS_ADJ} ${L.cs} → known. Known ${L.ws} due for review come here too.`)}
+     ${lvCard(3,`A new ${L.c} every ${VS_NEED} right days, with growing gaps, until ${VS_ADJ} ${L.cs} → known. Known ${L.ws} due for review come here too. <b>Any wrong letter counts as a miss</b>, even if you fix it.`)}
     </div>
     <div class="row small" style="margin-top:10px"><label>New ${L.ws} per day <input type="number" id="vsper" min="0" max="40" value="${SS.per}" style="width:58px"></label>
       <label>Pause new ${L.ws} when Levels 1 + 2 have more than <input type="number" id="vscap" min="10" max="500" value="${SS.cap}" style="width:64px"> due</label>
@@ -2174,6 +2287,7 @@ function vsView(){
   $app.querySelectorAll('[data-vsopen]').forEach(b=>b.onclick=()=>M.open(b.dataset.vsopen));
   $app.querySelectorAll('[data-vsskip]').forEach(b=>b.onclick=()=>{const r=SS.w[b.dataset.vsskip]; if(r.skip) delete r.skip; else r.skip=1; r.t=Date.now(); vsSave(); vsView();});
 }
+const VS_SLIP='✗ Wrong letter: at Level 3 this card now counts as a miss. Finish typing it correctly.';
 const vsNorm=s=>String(s).toLowerCase().replace(/[’`]/g,"'");
 function vsDrill(){
   const q=vsq; vsMode=q.m; const M=VSM(), L=M.L, SS=ST();
@@ -2192,8 +2306,9 @@ function vsDrill(){
   $app.innerHTML=wbTabs()+`<div class="card vscard"><div class="row"><button class="chip" id="vsend" title="End the round">✕</button><div class="vsboxes">${boxes}</div></div>
     <div class="vstop">${it.isNew&&!r.h.length?'<span class="chip on">🌱 New word</span> ':''}${r.known?'<span class="chip">✓ Known: review</span>':`<span class="small muted">${V.i} ${V.n}${lv===3?` · ${L.c} ${r.done.length+1} of ${VS_ADJ} · days with this sentence`:' · days in a row'}</span> ${circ}`}</div>
     <div class="vssent">${esc(s.pre)}${fieldW}${esc(s.post)}</div>
+    ${lv>=3&&!q.res?`<div id="vsslip" class="small${q.fix?'':' muted'}" style="text-align:center${q.fix?';color:var(--bad);font-weight:700':''}">${q.fix?VS_SLIP:'Level 3: one wrong letter counts as a miss.'}</div>`:''}
     <div class="vsen">${esc(s.en)}${s.tag?`<div><span class="chip vstag">${esc(s.tag)}</span></div>`:''}</div>
-    ${q.res?`<div class="card ${q.res.ok?'okc':'badc'}" style="margin-top:12px"><b>${q.res.ok?'✓ Right':q.res.looked?'✎ Typed it after looking: « '+esc(s.ans)+' » (counts as a miss)':'✗ The word is « '+esc(s.ans)+' »'}</b>${q.res.ok&&q.fix?' <span class="small muted">(after fixing a typo)</span>':''}
+    ${q.res?`<div class="card ${q.res.ok?'okc':'badc'}" style="margin-top:12px"><b>${q.res.ok?'✓ Right':q.res.looked?'✎ Typed it after looking: « '+esc(s.ans)+' » (counts as a miss)':q.res.slip?'✗ Spelling slip: « '+esc(s.ans)+' » was right in the end, but at Level 3 a wrong letter counts as a miss':'✗ The word is « '+esc(s.ans)+' »'}</b>${q.res.ok&&q.fix?' <span class="small muted">(after fixing a typo)</span>':''}
        ${q.res.typed&&!q.res.ok&&!q.res.looked?`<div class="small">You typed « ${esc(q.res.typed)} ».</div>`:''}
        <div class="small" style="margin-top:4px">${M.info(w,s)}${q.res.first?'':' · <span class="muted">extra practice (only the first try of the day counts)</span>'}</div>
        ${q.res.msg?`<div class="small" style="margin-top:4px"><b>${esc(q.res.msg)}</b></div>`:''}
@@ -2203,7 +2318,8 @@ function vsDrill(){
     <p class="small muted" style="margin-top:10px">${q.pos+1} / ${q.items.length} · ${q.right} right first time</p></div>`;
   bindWbTabs();
   document.getElementById('vsend').onclick=()=>{ vsq=null; vsView(); };
-  const finish=(ok,typed)=>{ const looked=ok&&q.hinted; ok=ok&&!q.hinted; const a=vsAnswer(w,ok,q.fix); q.res={ok,looked,first:a.first,msg:a.msg,typed}; if(a.first){ q.firsts=(q.firsts||0)+1; if(ok) q.right++; }
+  // Level 3 and known words (2026-12-19, Nick's rule): any wrong letter typed on the way counts as a miss, even if fixed
+  const finish=(ok,typed)=>{ const looked=ok&&q.hinted, slip=ok&&!q.hinted&&q.fix&&lv>=3; ok=ok&&!q.hinted&&!slip; const a=vsAnswer(w,ok,q.fix); q.res={ok,looked,slip,first:a.first,msg:a.msg,typed}; if(a.first){ q.firsts=(q.firsts||0)+1; if(ok) q.right++; }
     if(!ok){ const n=q.again[w]=(q.again[w]||0)+1; if(n<=2) q.items.splice(Math.min(q.items.length,q.pos+4),0,{w}); }
     vsDrill(); };
   if(q.res){ const nb=document.getElementById('vsnext'); nb.focus(); nb.onclick=()=>{ q.pos++; q.res=null; q.typed=''; q.fix=false; q.hinted=false; q.peek=0; q.peekAns=null; vsDrill(); const i=document.getElementById('vsin'); if(i) i.focus(); };
@@ -2212,7 +2328,7 @@ function vsDrill(){
     return; }
   const inp=document.getElementById('vsin'), alts=(s.alts||[s.ans]).map(vsNorm);
   const best=v=>{ let b=alts[0],bk=-1; for(const a of alts){ let k=0; while(k<v.length&&v[k]===a[k]) k++; if(k>bk){bk=k;b=a;} } return b; };
-  const paint=()=>{ const v=vsNorm(inp.value); q.typed=inp.value; const ans=best(v); const good=ans.startsWith(v); inp.classList.toggle('bad',!good); inp.classList.toggle('good',good&&v.length>0); if(!good) q.fix=true;
+  const paint=()=>{ const v=vsNorm(inp.value); q.typed=inp.value; const ans=best(v); const good=ans.startsWith(v); inp.classList.toggle('bad',!good); inp.classList.toggle('good',good&&v.length>0); if(!good){ q.fix=true; const sl=document.getElementById('vsslip'); if(sl&&!sl.dataset.on){ sl.dataset.on=1; sl.className='small'; sl.style.color='var(--bad)'; sl.style.fontWeight='700'; sl.textContent=VS_SLIP; } }
     if(v===ans) finish(true,inp.value); };
   inp.oninput=paint; inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length); if(inp.value) paint();
   inp.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); const v=vsNorm(inp.value).trim(); if(!v) return; if(alts.includes(v)) finish(true,inp.value); else peek('all'); }
@@ -2227,8 +2343,9 @@ function vsDrill(){
   const pp=document.getElementById('vspop'); if(pp) pp.onclick=()=>{ q.peek=0; vsDrill(); };
 }
 document.addEventListener('keydown',e=>{ if(view!=='words'||wbTab!=='practice'||!vsq||!vsq.res) return; if(e.key==='Enter'&&e.target.id!=='vsnext'){ const b=document.getElementById('vsnext'); if(b){ e.preventDefault(); b.click(); } } });
-function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCounts().due); }
+function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCounts().due)+vsWith('a',()=>vsCounts().due); }
 window.SLE_VS_TEST={vsOk,vsAdjs,vsSentence,vsSpec,vsQueueNew,vsCounts,vsAnswer,myNouns,enNoun,enAdj,vsStart,vsDay,vsLevel,vsMigrate,openVS,NA,S:()=>S,open:()=>{wbTab='practice'; go('words');},vvSentence,vvEnglish,vvQueue,vvConj,vvEn,mode:m=>{vsMode=m;},VV_T,vsDrill,vsView,vsq:()=>vsq}; // for headless tests
+window.SLE_VA_T={vaNouns,vaSpec,vaSentence,vaOk,vaQueue,myAdjs,tmDays,tmToggle}; // for headless tests
 
 // ===== ▶ Today's session: one button that walks through a 20–30 min mix =====
 const SESS_STEPS=[['mis','❌','Mistakes due','up to 10 to review'],['weak','🎯','Weak spot',''],['vocab','✍','Vocabulary / Spelling','cards due today'],['mix','🔀','Mixed practice','5 Reading + 5 Written, mostly new']];
@@ -2250,12 +2367,12 @@ function sessDone(k){ const st=sessState(); st.done[k]=Date.now(); save(); }
 function sessNext(){ const x=sessInfo().find(x=>!x.done); if(!x){ go('home'); return; }
   if(x.k==='mis') startQuiz(shuffle(BANK.filter(q=>isDue(q.id)).map(q=>q.id)).slice(0,10),'practice','Today · Mistakes due',{sess:'mis'});
   else if(x.k==='weak'){ const t=sessWeak(); startQuiz(smartPick(q=>q.test==='written'&&q.topic===t,8),'practice','Today · Weak spot: '+topicName(t),{sess:'weak'}); }
-  else if(x.k==='vocab'){ sessDone('vocab'); const m=vsDueCountM('n')?'n':'v', cc=vsWith(m,()=>vsCounts()); const lv=[1,2,3].find(l=>cc.dueL[l]+(l===3?cc.dueL[4]:0))||1; openVS(m,lv); toast('✍ Play through the cards due, then come back to the dashboard for the next step.'); }
+  else if(x.k==='vocab'){ sessDone('vocab'); const m=['n','v','a'].find(x=>vsDueCountM(x))||'n', cc=vsWith(m,()=>vsCounts()); const lv=[1,2,3].find(l=>cc.dueL[l]+(l===3?cc.dueL[4]:0))||1; openVS(m,lv); toast('✍ Play through the cards due, then come back to the dashboard for the next step.'); }
   else startQuiz(shuffle([...smartPick(q=>q.test==='reading',5),...smartPick(q=>q.test==='written',5)]),'practice','Today · Mixed practice',{sess:'mix'}); }
 const vsDueCountM=m=>vsWith(m,()=>vsCounts().due);
 
 // ===== 🎯 Tutor focus (Dashboard card) =====
-function vsAcc(last){ const H=[...Object.values(S.vs.w),...Object.values(S.vv.w)].flatMap(r=>(r.h||[]).filter((x,i,A)=>i===0||vsDay(A[i-1].t)!==vsDay(x.t))).sort((a,b)=>a.t-b.t).slice(-(last||30));
+function vsAcc(last){ const H=[...Object.values(S.vs.w),...Object.values(S.vv.w),...Object.values(S.va.w)].flatMap(r=>(r.h||[]).filter((x,i,A)=>i===0||vsDay(A[i-1].t)!==vsDay(x.t))).sort((a,b)=>a.t-b.t).slice(-(last||30));
   return H.length?{p:H.filter(x=>x.ok).length/H.length,n:H.length}:null; }
 function focusCard(){
   const acc=a=>a?`<b>${pct(a.p)}%</b> <span class="muted small">(last ${a.n})</span>`:'<span class="muted small">not started</span>';
@@ -2264,7 +2381,7 @@ function focusCard(){
     return `<button class="chip${d?' on':''}" data-fvs="${m}${lv}" title="${V.n}: ${V.t}">${V.i} ${V.n}${d?` · ${d}`:' ✓'}</button>`; }).join(''); };
   return `<div class="card focus"><h2>🎯 Daily focus</h2><p class="small muted">Your tutor's three priorities: do these three every day, as time allows. Numbers on the level buttons = cards to play today.</p><table class="sk">
    ${row(1,'⚥ Gender (le / la)','Know each noun\'s gender, with the adjectives that go with it.',naAcc('gender'),`<button class="chip on" data-fdr="gender">⚥ Gender drill</button><button class="chip" data-fdr="nouns">🏷 Nouns & adjectives</button>`)}
-   ${row(2,'✍ Vocabulary / Spelling','Type the word in a sentence, spelled exactly (endings, accents). Play each level on its own.',vsAcc(),`<div class="small" style="margin:2px 0">🏷 Nouns: ${lvBtns('n')}</div><div class="small">📚 Verbs: ${lvBtns('v')}</div>`)}
+   ${row(2,'✍ Vocabulary / Spelling','Type the word in a sentence, spelled exactly (endings, accents). Play each level on its own.',vsAcc(),`<div class="small" style="margin:2px 0">🏷 Nouns: ${lvBtns('n')}</div><div class="small" style="margin:2px 0">📚 Verbs: ${lvBtns('v')}</div><div class="small">🎨 Adjectives: ${lvBtns('a')}</div>`)}
    ${row(3,'🔍 Find the noun that rules the adjective','Which noun (and is it singular or plural, masculine or feminine) decides the ending?',naAcc('find'),`<button class="chip on" data-fdr="find">🔍 Find-the-noun drill</button>`)}
    </table></div>`;
 }
@@ -2276,6 +2393,8 @@ function bindFocus(){
 if(typeof navIndex==='function'){ const _ni=navIndex; navIndex=function(){ if(navIdx) return navIdx; const I=_ni(); const add=(icon,t,where,kw,act,pri)=>I.push({icon,t,where,act,pri:pri||0,ft:fold(t),fk:fold(t+' '+where+' '+(kw||''))});
     add('⚥','Gender drill','Daily focus · le or la','genre masculin feminin',()=>openNounsTab('gender'),4);
   add('✍','Vocabulary / Spelling','Daily focus · levels 1–3','orthographe spelling sentence',()=>openVS('n'),4);
+  add('🎨','Adjective spelling','Vocabulary / Spelling · agree the adjective with its noun','adjectifs accord orthographe adjectives',()=>openVS('a'),4);
+  add('⏱','Study time','Dashboard · time spent on French each day','timer chronomètre temps minutes',()=>{go('home'); setTimeout(()=>{const c=document.querySelector('.tmc'); if(c&&c.scrollIntoView) c.scrollIntoView();},50);},3);
   add('🔍','Find the noun','Daily focus · which noun rules the adjective','trouver nom accord',()=>openNounsTab('find'),4);
   for(const w of allNouns()){ const I=nounInfo(w); add('🏷',defArt(w,I.g)+w,'Noun + adjectives',I.en,()=>openNounsTab('nouns',w),1); }
   return navIdx=I; }; }
@@ -2283,6 +2402,7 @@ if(typeof navIndex==='function'){ const _ni=navIndex; navIndex=function(){ if(na
 window.SLE_NA_TEST={nounsView,findItem,makeItem,nounInfo,adjForms,nounPhrase,sel:w=>{naSel=w;naTab='nouns';}}; // for headless tests
 importFFFVocab();
 updNav();
+tmUpd();
 go('home');
 setTimeout(()=>{checkRankUps(); if(view==='home')render();},300);
 })();
