@@ -68,7 +68,7 @@ function mergeS(a,b){
     o.tm={on:nw.on||null,t:nw.t,del,tutor:tu,s:[...sm.values()].filter(x=>!del[x[0]]).sort((x,y)=>x[0]-y[0])}; }
   if(a.plan||b.plan) o.plan=((a.plan||{}).t||0)>=((b.plan||{}).t||0)?a.plan:b.plan;
   if(a.na||b.na) o.na=(a.na&&b.na)?((a.na.t||0)>=(b.na.t||0)?a.na:b.na):(a.na||b.na);
-  if(a.sess||b.sess){ const A=a.sess||{}, B=b.sess||{}; o.sess=A.day===B.day?{day:A.day,done:{...(B.done||{}),...(A.done||{})}}:((A.day||'')>(B.day||'')?A:B); }
+  if(a.sess||b.sess){ const A=a.sess||{}, B=b.sess||{}; o.sess=A.day===B.day?{day:A.day,plan:A.plan||B.plan,done:{...(B.done||{}),...(A.done||{})}}:((A.day||'')>(B.day||'')?A:B); }
   o.lookups=[...new Set([...(a.lookups||[]),...(b.lookups||[])])].slice(0,60);
   o.lastBackup=Math.max(a.lastBackup||0,b.lastBackup||0)||undefined;
   if(a.game||b.game){ const g=JSON.parse(JSON.stringify(a.game||b.game)); if(a.game&&b.game) for(const t of ['reading','written']) g.rank[t]=RANKS.indexOf(a.game.rank[t])>=RANKS.indexOf(b.game.rank[t])?a.game.rank[t]:b.game.rank[t]; o.game=g; }
@@ -1082,30 +1082,33 @@ addEventListener('pagehide',()=>{ try{ localStorage.setItem(KEY,JSON.stringify(S
 // Last n days, oldest first: [{k, d (midnight), ms}]
 function tmSeries(n){ const D=tmDays(), out=[]; for(let i=n-1;i>=0;i--){ const d=tmMid(Date.now(),-i); out.push({k:tmKey(d),d,ms:D[tmKey(d)]||0}); } return out; }
 const tmDate=d=>new Date(d).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+// ⏱ Calendar card (minimal since 2026-12-19): one stats line, the month, and the details of the day you tap (default today).
+let calSel=null;   // selected day key
 function tmCard(){
-  const now=Date.now(), D=tmDays(), today=D[tmKey(now)]||0, L30=tmSeries(30), L7=L30.slice(-7), w7=L7.reduce((a,x)=>a+x.ms,0);
-  const first=Object.keys(D).sort()[0], since=first?L30.findIndex(x=>x.k>=first):-1, used=since<0?[]:L30.slice(since), avg=used.length?used.reduce((a,x)=>a+x.ms,0)/used.length:0;
+  const now=Date.now(), D=tmDays(), today=D[tmKey(now)]||0, L30=tmSeries(30), w7=L30.slice(-7).reduce((a,x)=>a+x.ms,0);
   let streak=0; for(let i=L30.length-1;i>=0;i--){ if(L30[i].ms>=60000) streak++; else if(i<L30.length-1) break; }   // today doesn't break it yet
-  const btn=`<button class="btn${S.tm.on?'':' secondary'}" data-tm="go" title="For study away from the app; time in the app counts by itself">${S.tm.on?'⏸ Stop the away timer':'⏱ Time study away from the app'}</button>`;
-  const head=`<div class="row"><h2 style="margin:0;margin-right:auto">⏱ Study time & XP</h2>${btn}</div>`;
-  const stat=(v,l,id)=>`<div><div class="tmbig"${id?` id="${id}"`:''}>${v}</div><div class="small muted">${l}</div></div>`;
-  const sess=S.tm.s.filter(x=>(tmKey(x[0])===tmKey(now)||tmKey(x[1])===tmKey(now))&&x[1]-x[0]>=30000);
-  const sum=f=>sess.filter(f).reduce((a,x)=>a+x[1]-x[0],0), inApp=sum(x=>x[2]==='a'), away=sum(x=>x[2]!=='a')+(S.tm.on?now-S.tm.on:0), tut=(S.tm.tutor[tmKey(now)]||{}).on;
-  const parts=[`📱 in the app <b>${tmFmt(inApp)}</b>${tmLive?' 🟢':''}`,`⏱ away <b>${tmFmt(away)}</b>${S.tm.on?' (running)':''}`]; if(tut) parts.push('🎓 tutor <b>2 h</b>');
-  const chips=`<span>${parts.join(' · ')}</span> <details style="display:inline"><summary class="muted">sessions (${sess.length})</summary><div class="tmsess">${sess.map(x=>`<span class="chip" style="cursor:default">${x[2]==='a'?'📱':'⏱'} ${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')||'<span class="muted">none</span>'}</div></details>`;
-  const cal=calView();
-  return `<div class="card tmc">${head}
-    <div class="row" style="margin:10px 0;gap:28px">${stat(tmFmt(today),'today','tmnow')}${stat(tmFmt(w7),'last 7 days')}${stat(tmFmt(avg),`a day on average (${used.length<30?'since you started':'last 30 days'})`)}${stat(streak,`day${streak===1?'':'s'} in a row`)}${stat(tmFmt(planMin(tmKey(now))*60000),'planned for today')}</div>
-    <div class="small" style="margin-bottom:10px"><b>Today:</b> ${chips} <button class="chip" data-tm="add">+ Add time by hand</button></div>${cal}</div>`;
+  const mname=new Date(new Date().getFullYear(),new Date().getMonth()+calM,1).toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  return `<div class="card tmc"><div class="row" style="align-items:center"><h2 style="margin:0;margin-right:auto">📅 ${mname}</h2><button class="chip" data-calm="-1" title="Previous month">‹</button><button class="chip" data-calm="1" ${calM>=0?'disabled':''} title="Next month">›</button></div>
+    <p class="small muted" style="margin:4px 0 8px">Today <b id="tmnow">${tmFmt(today)}</b> · last 7 days <b>${tmFmt(w7)}</b> · <b>${streak}</b> day${streak===1?'':'s'} in a row · tap a day for details</p>${calView()}</div>`;
 }
+function calDay(k){ const now=Date.now(), isToday=k===tmKey(now), T=tmDays(), X=xpDays(), ms=T[k]||0, st=dayStatus(k,ms), tut=(S.tm.tutor[k]||{}).on;
+  const sess=S.tm.s.filter(x=>(tmKey(x[0])===k||tmKey(x[1])===k)&&x[1]-x[0]>=30000), sum=f=>sess.filter(f).reduce((a,x)=>a+x[1]-x[0],0);
+  const inApp=sum(x=>x[2]==='a'), away=sum(x=>x[2]!=='a')+(isToday&&S.tm.on?now-S.tm.on:0);
+  return `<div class="calday"><div class="row" style="align-items:baseline"><b>${tmDate(kDate(k).getTime())}</b><span class="small">${ms?tmFmt(ms):'nothing logged'} · ${X[k]||0} XP${st!=='none'?' · '+ST_TXT[st]:''}</span>${k>=PLAN.track&&k<PLAN.test?`<span class="small muted">plan ${planOff(k)?'🎄 day off':tmFmt(planMin(k)*60000)}</span>`:''}</div>
+    <div class="row small" style="margin-top:6px;gap:14px"><label class="caltut"><input type="checkbox" data-tut="${k}" ${tut?'checked':''}> 🎓 Tutor session (2 h, +${TUTOR_XP} XP)</label><span>📱 in the app <b>${tmFmt(inApp)}</b></span><span>⏱ away <b>${tmFmt(away)}</b></span><button class="chip" data-tm="add" data-day="${k}">+ Add time</button></div>
+    ${sess.length?`<details class="small" style="margin-top:4px"><summary class="muted">${sess.length} session${sess.length>1?'s':''}</summary><div class="tmsess">${sess.map(x=>`<span class="chip" style="cursor:default">${x[2]==='a'?'📱':'⏱'} ${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')}</div></details>`:''}</div>`; }
+function tutToggle(k,on){ S.tm.tutor[k]={on:on?1:0,t:Date.now()}; tmSave(); tmUpd(); toast(on?`🎓 Tutor session added: +2 h, +${TUTOR_XP} XP`:'🎓 Tutor session removed'); render(); }
 function bindTm(){
   $app.querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{ if(b.dataset.tm==='go') return tmToggle();
-    const k=prompt('Minutes of French practice to add for today (time you studied without the timer):',''); const m=parseFloat(k); if(!(m>0)) return;
-    const end=Date.now(), st=Math.max(tmMid(end),end-m*60000); S.tm.s.push([st,end]); S.tm.s.sort((a,b)=>a[0]-b[0]); tmSave(); tmUpd(); render(); });
+    const k=b.dataset.day||tmKey(Date.now()), isToday=k===tmKey(Date.now());
+    const m=parseFloat(prompt(`Minutes of French to add for ${tmDate(kDate(k).getTime())} (time not counted by the app):`,'')); if(!(m>0)) return;
+    const end=isToday?Date.now():kDate(k).getTime()+20*3600e3, st=Math.max(tmMid(end),end-m*60000); S.tm.s.push([st,end]); S.tm.s.sort((a,b)=>a[0]-b[0]); tmSave(); tmUpd(); render(); });
   $app.querySelectorAll('[data-tmdel]').forEach(b=>b.onclick=()=>{ const st=+b.dataset.tmdel, x=S.tm.s.find(y=>y[0]===st); if(!x||!confirm(`Delete the session ${tmHm(x[0])}–${tmHm(x[1])} (${tmFmt(x[1]-x[0])})?`)) return;
     S.tm.s=S.tm.s.filter(y=>y[0]!==st); S.tm.del[st]=Date.now(); tmSave(); tmUpd(); render(); });
-  $app.querySelectorAll('[data-tut]').forEach(c=>c.onchange=()=>{ S.tm.tutor[c.dataset.tut]={on:c.checked?1:0,t:Date.now()}; tmSave(); tmUpd(); toast(c.checked?`🎓 Tutor session added: +2 h, +${TUTOR_XP} XP`:'🎓 Tutor session removed'); render(); });
+  $app.querySelectorAll('[data-tut]').forEach(c=>c.onchange=()=>tutToggle(c.dataset.tut,c.checked));
+  $app.querySelectorAll('[data-tutadd]').forEach(b=>b.onclick=()=>tutToggle(b.dataset.tutadd,true));
   $app.querySelectorAll('[data-calm]').forEach(b=>b.onclick=()=>{ calM=Math.min(0,calM+(+b.dataset.calm)); render(); });
+  $app.querySelectorAll('[data-cal]').forEach(c=>c.onclick=()=>{ calSel=calSel===c.dataset.cal&&c.dataset.cal!==tmKey(Date.now())?null:c.dataset.cal; render(); });
 }
 // ---------- 📅 Calendar: time + XP for each day (added 2026-12-19) ----------
 // XP per day = every XP with a date: questions (xpForAnswer), timed tests, ✍ Vocabulary / Spelling (2 per word per right day,
@@ -1121,22 +1124,17 @@ let calM=0;   // months back from this one
 const calTime=ms=>{ const m=Math.round(ms/60000); return m<60?m+'m':Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
 function calView(){
   const T=tmDays(), X=xpDays(), now=new Date(), first=new Date(now.getFullYear(),now.getMonth()+calM,1), y=first.getFullYear(), mo=first.getMonth();
-  const n=new Date(y,mo+1,0).getDate(), lead=first.getDay(), todayK=tmKey(Date.now()), cells=[];
-  let tt=0, tx=0, nd=0, ntu=0; const rows=[];
-  for(let i=0;i<lead;i++) cells.push('<div class="calc calx"></div>');
-  for(let d=1; d<=n; d++){ const t=new Date(y,mo,d).getTime(), k=tmKey(t), ms=T[k]||0, xp=X[k]||0, fut=k>todayK;
-    tt+=ms; tx+=xp; if(ms>=60000||xp) nd++; if((S.tm.tutor[k]||{}).on) ntu++; if(!fut) rows.push([t,ms,xp]);
-    const lbl=new Date(t).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
-    const tut=(S.tm.tutor[k]||{}).on;
-    const st=fut?'fut':dayStatus(k,ms), pm=planMin(k), pl=k>=PLAN.track&&k<PLAN.test?(planOff(k)?'🎄 off':`plan ${calTime(pm*60000)}${planTutor(k)?' 🎓':''}`):'';
-    cells.push(`<div class="calc st-${st}${k===todayK?' caltoday':''}" title="${lbl}: ${ms?tmFmt(ms):'no time logged'}${tut?' (incl. 2 h tutor session)':''} · ${xp} XP${st!=='fut'?' · '+ST_TXT[st]:''}${pl?' · '+pl:''}"><div class="cald">${d}${st!=='fut'&&st!=='none'?` <span class="calst">${ST_TXT[st].split(' ')[0]}</span>`:''}</div>${fut?`<div class="calxp">${pl}</div>`:`<div class="calt">${ms>=60000?calTime(ms):'&nbsp;'}</div><div class="calxp">${xp?xp+' XP':'&nbsp;'}</div><label class="caltut" title="2-hour tutor session: adds 2 h and ${TUTOR_XP} XP"><input type="checkbox" data-tut="${k}" ${(S.tm.tutor[k]||{}).on?'checked':''}> 🎓 2h</label>`}</div>`); }
-  const wd=[...Array(7)].map((_,i)=>new Date(2024,0,7+i).toLocaleDateString(undefined,{weekday:'short'}));
-  const mname=first.toLocaleDateString(undefined,{month:'long',year:'numeric'});
-  const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th><th>XP</th></tr>${rows.reverse().map(([t,ms,xp])=>`<tr><td>${tmDate(t)}${(S.tm.tutor[tmKey(t)]||{}).on?' 🎓':''}</td><td>${ms?tmFmt(ms):'–'}</td><td>${xp||'–'}</td></tr>`).join('')}</table></details>`;
-  return `<div class="row" style="margin:4px 0 6px;align-items:center"><button class="chip" data-calm="-1" title="Previous month">‹</button><b style="min-width:9em;text-align:center">📅 ${mname}</b><button class="chip" data-calm="1" ${calM>=0?'disabled':''} title="Next month">›</button>
-    <span class="small muted" style="margin-left:auto">This month: <b>${tmFmt(tt)}</b> · <b>${tx}</b> XP · ${nd} day${nd===1?'':'s'} studied${ntu?` · 🎓 ${ntu} tutor session${ntu===1?'':'s'}`:''}</span></div>
-    <div class="cal">${wd.map(x=>`<div class="calh">${x}</div>`).join('')}${cells.join('')}</div>
-    <div class="row small muted calleg">Time that day: <span><i class="st-r"></i>${ST_TXT.r}</span><span><i class="st-y"></i>${ST_TXT.y}</span><span><i class="st-g"></i>${ST_TXT.g}</span><span><i class="st-off"></i>${ST_TXT.off}</span> · days to come show the plan · XP = everything earned that day · tick 🎓 2h on a day you had your tutor (+2 h, +${TUTOR_XP} XP)</div>${tbl}`;
+  const n=new Date(y,mo+1,0).getDate(), lead=first.getDay(), todayK=tmKey(Date.now()), sel=calSel||todayK, cells=[], rows=[];
+  let tt=0, tx=0;
+  for(let i=0;i<lead;i++) cells.push('<div></div>');
+  for(let d=1; d<=n; d++){ const t=new Date(y,mo,d).getTime(), k=tmKey(t), ms=T[k]||0, xp=X[k]||0, fut=k>todayK, st=fut?'fut':dayStatus(k,ms);
+    tt+=ms; tx+=xp; if(!fut) rows.push([t,ms,xp]);
+    const mark=planOff(k)?'🎄':(S.tm.tutor[k]||{}).on||(fut&&planTutor(k))?'🎓':'';
+    cells.push(`<button class="calc st-${st}${k===todayK?' caltoday':''}${k===sel?' calsel':''}" ${fut?'disabled':`data-cal="${k}"`} title="${tmDate(t)}${fut?'':`: ${ms?tmFmt(ms):'nothing logged'} · ${xp} XP`}"><span class="cald">${d}${mark?` <span class="calmk">${mark}</span>`:''}</span>${fut?'':`<span class="calt">${ms>=60000?calTime(ms):''}</span><span class="calxp">${xp?xp+' XP':''}</span>`}</button>`); }
+  const wd=[...Array(7)].map((_,i)=>new Date(2024,0,7+i).toLocaleDateString(undefined,{weekday:'narrow'}));
+  const tbl=`<details class="small" style="margin-top:8px"><summary class="muted">This month: ${tmFmt(tt)} · ${tx} XP · show as a table</summary><table><tr><th>Date</th><th>Time</th><th>XP</th></tr>${rows.reverse().map(([t,ms,xp])=>`<tr><td>${tmDate(t)}${(S.tm.tutor[tmKey(t)]||{}).on?' 🎓':''}</td><td>${ms?tmFmt(ms):'–'}</td><td>${xp||'–'}</td></tr>`).join('')}</table></details>`;
+  const leg=`<div class="row small muted calleg"><span><i class="st-r"></i>under 30 min</span><span><i class="st-y"></i>30–45</span><span><i class="st-g"></i>45+</span><span>🎓 tutor · 🎄 day off</span></div>`;
+  return `<div class="cal">${wd.map(x=>`<div class="calh">${x}</div>`).join('')}${cells.join('')}</div>${leg}${sel<=todayK&&sel.slice(0,7)===tmKey(first.getTime()).slice(0,7)?calDay(sel):''}${tbl}`;
 }
 // ---------- 🎯 Assessment priorities, tracked on the Dashboard (moved from the study guide 2026-12-16) ----------
 const READ_PRIO=[['inference','Inference: what the text implies'],['paraphrase','Paraphrase: the option that says the same thing'],['detail','Finding a detail'],['main-idea','Main idea vs secondary ideas'],['purpose','Purpose of the text'],['cloze','Cloze: connectors and vocabulary in context'],['vocab','Precise vocabulary']];
@@ -1183,7 +1181,7 @@ function home(){
   <li><b>Mistakes</b> keep coming back until you get them right twice in a row.</li>
   <li><b>Exam rehearsal:</b> the simulated tests use the real-test format and are scored against the official SLE score bands.</li></ol>
   <p class="muted">The real tests are entirely in French: emails, memos, bulletins, report and research excerpts. Reading = fill-in-the-blank + questions about the text (50 scored, 90 min, C = 38+). Written = fill-in-the-blank + error identification (55 scored, 90 min, B = 31+, C = 43+). Each also has 10 unscored pilot questions. The original questions here are all in French to match. PSC sample levels marked "est." are estimates.</p></div>`;
-  bindToday(); bindQuest(); bindProgress(); bindTm(); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; } if(typeof bindFocus==='function') bindFocus();
+  bindToday(); bindQuest(); bindProgress(); bindTm(); { const b=document.getElementById('sessgo'); if(b) b.onclick=sessNext; const m=document.getElementById('sessmore'); if(m) m.onclick=sessMore; } if(typeof bindFocus==='function') bindFocus();
   $app.querySelectorAll('[data-smart]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.smart,15),'practice','Smart practice'));
   $app.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>startQuiz(shuffle(BANK.filter(q=>q.test===b.dataset.due&&isDue(q.id)).map(q=>q.id)),'practice','Mistake review'));
   $app.querySelectorAll('[data-topic]').forEach(b=>b.onclick=()=>startQuiz(smartPick(q=>q.test===b.dataset.test&&q.topic===b.dataset.topic,10),'practice','Drill: '+topicName(b.dataset.topic)));
@@ -2494,28 +2492,53 @@ function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCo
 window.SLE_VS_TEST={vsOk,vsAdjs,vsSentence,vsSpec,vsQueueNew,vsCounts,vsAnswer,myNouns,enNoun,enAdj,vsStart,vsDay,vsLevel,vsMigrate,openVS,NA,S:()=>S,open:()=>{wbTab='practice'; go('words');},vvSentence,vvEnglish,vvQueue,vvConj,vvEn,mode:m=>{vsMode=m;},VV_T,vsDrill,vsView,vsq:()=>vsq}; // for headless tests
 window.SLE_VA_T={vaNouns,vaSpec,vaSentence,vaOk,vaQueue,myAdjs,tmDays,tmToggle,tmAuto,goalInfo,planMin,PLAN}; // for headless tests
 
-// ===== ▶ Today's session: one button that walks through a 20–30 min mix =====
-const SESS_STEPS=[['mis','❌','Mistakes due','up to 10 to review'],['weak','🎯','Weak spot',''],['vocab','✍','Vocabulary / Spelling','cards due today'],['mix','🔀','Mixed practice','5 Reading + 5 Written, mostly new']];
+// ===== ▶ Today's session: sized to the day's planned self-study time (2026-12-19; was a fixed 20–30 min) =====
+// Target = planMin(today) minus a planned tutor session (that's its own checkbox here). The steps are sized once a day
+// (S.sess.plan) from these estimates; when they're done before the target, « Keep going » adds questions for the rest.
+const SESS_STEPS=[['mis','❌','Mistakes due'],['weak','🎯','Weak spot'],['vocab','✍','Vocabulary / Spelling'],['rules','🧠','Rules quiz'],['mix','🔀','Mixed practice']];
+const SESS_MIN={mis:1.5,weak:1.5,vocab:0.4,mix:1.7};   // estimated minutes per question / card
 function sessState(){ const d=dayKey(Date.now()); if(!S.sess||S.sess.day!==d) S.sess={day:d,done:{}}; return S.sess; }
 function sessWeak(){ // weakest Written topic with enough answers; object pronouns until there's data
   let best=null; for(const t of Object.keys(TOPICS)){ if(TOPICS[t].test==='reading'||t==='error-id') continue; const a=topicAcc(t); if(!a||a.n<8) continue; if(!best||a.p<best.p) best={t,p:a.p}; }
   return best&&best.p<0.85?best.t:'pronouns'; }
-function sessInfo(){ const st=sessState(), due=BANK.filter(q=>isDue(q.id)).length, vd=vsDueCount(), wk=sessWeak();
-  return SESS_STEPS.map(([k,i,n,sub])=>{ let skip=false, extra=sub;
-    if(k==='mis'){ skip=!due; extra=due?`${Math.min(due,10)} to review`:'none due'; }
-    if(k==='weak') extra=topicName(wk)+' (8 questions)';
-    if(k==='vocab'){ skip=!vd; extra=vd?`${vd} card${vd>1?'s':''} due`:'nothing due'; }
-    return {k,i,n,extra,done:!!st.done[k]||skip,skip:skip&&!st.done[k]}; }); }
-function sessCard(){ const L=sessInfo(), left=L.filter(x=>!x.done), first=L.every(x=>!x.done||x.skip);
-  return `<div class="card today"><div class="row"><h2 style="margin:0;margin-right:auto">▶ Today's session</h2><span class="small muted">about 20–30 min</span></div>
-   <div class="row" style="margin:8px 0">${L.map((x,j)=>`<span class="chip${x.done?'':' on'}" style="cursor:default" title="${esc(x.extra)}">${x.done?'✓':j+1+'.'} ${x.i} ${esc(x.n)} <span class="muted">· ${esc(x.extra)}</span></span>`).join('')}</div>
-   ${left.length?`<button class="btn" id="sessgo">${first?'▶ Start today\'s session':`▶ Continue: ${left[0].i} ${esc(left[0].n)}`}</button> <span class="small muted">${left.length} step${left.length>1?'s':''} left</span>`:'<b>✓ Done for today. Bien joué!</b> <span class="small muted">Anything extra is a bonus: Smart practice below, or a Learn lesson.</span>'}</div>`; }
+const sessTarget=()=>{ const k=tmKey(Date.now()); return Math.max(0,planMin(k)-(planTutor(k)?120:0)); };
+const sessTime=()=>{ const k=tmKey(Date.now()); return Math.max(0,(tmDays()[k]||0)-((S.tm.tutor[k]||{}).on?TUTOR_MS:0)); };   // self-study logged today
+function sessPlan(){ const st=sessState(), T=sessTarget();
+  if(st.plan&&(st.plan.T===T||Object.keys(st.done).length)) return st.plan;
+  const due=BANK.filter(q=>isDue(q.id)).length, vd=vsDueCount(), base=T||30;   // a day off still gets a light 30-min option
+  const p={T, mis:Math.min(due,10), weak:base>=30?8:5, vocab:vd, rules:base>=45?5:0};
+  const used=p.mis*SESS_MIN.mis+p.weak*SESS_MIN.weak+Math.min(15,Math.ceil(vd*SESS_MIN.vocab))+p.rules;
+  p.mix=Math.max(6,2*Math.round(Math.max(0,base-used)/SESS_MIN.mix/2));
+  return st.plan=p; }
+function sessInfo(){ const st=sessState(), p=sessPlan(), vd=vsDueCount(), wk=sessWeak();
+  return SESS_STEPS.map(([k,i,n])=>{ let skip=false, extra='', m=0;
+    if(k==='mis'){ skip=!p.mis; extra=p.mis?`${p.mis} to review`:'none due'; m=p.mis*SESS_MIN.mis; }
+    if(k==='weak'){ extra=`${topicName(wk)}, ${p.weak} questions`; m=p.weak*SESS_MIN.weak; }
+    if(k==='vocab'){ skip=!vd; extra=vd?`${vd} card${vd>1?'s':''} due`:'nothing due'; m=Math.min(15,Math.ceil(vd*SESS_MIN.vocab)); }
+    if(k==='rules'){ skip=!p.rules; extra='Quiz me, weakest first'; m=p.rules; }
+    if(k==='mix'){ extra=`${p.mix/2} Reading + ${p.mix/2} Written`; m=p.mix*SESS_MIN.mix; }
+    return {k,i,n,extra,m:Math.max(1,Math.round(m)),done:!!st.done[k]||skip,skip:skip&&!st.done[k]}; }); }
+const sessMoreN=()=>Math.max(4,2*Math.round(Math.max(0,sessTarget()*60000-sessTime())/60000/SESS_MIN.mix/2));
+function sessCard(){ const L=sessInfo(), left=L.filter(x=>!x.done), first=L.every(x=>!x.done||x.skip), p=sessPlan(), k=tmKey(Date.now());
+  const T=p.T*60000, did=sessTime(), tutDay=planTutor(k), tut=(S.tm.tutor[k]||{}).on, off=planOff(k), reached=T>0&&did>=T;
+  const total=L.filter(x=>!x.skip).reduce((a,x)=>a+x.m,0)*60000;
+  const tutChip=tutDay||tut?`<label class="chip sesstut${tut?'':' on'}"><input type="checkbox" data-tut="${k}" ${tut?'checked':''}> 🎓 Tutor session <span class="muted">· 2 h</span></label>`:'';
+  const steps=L.map((x,j)=>`<span class="chip${x.done?'':' on'}" style="cursor:default" title="${esc(x.extra)}">${x.done?'✓':j+1+'.'} ${x.i} ${esc(x.n)} <span class="muted">· ${esc(x.extra)}${x.skip?'':` · ~${x.m} min`}</span></span>`).join('');
+  const action=left.length?`<button class="btn" id="sessgo">${first?'▶ Start today\'s session':`▶ Continue: ${left[0].i} ${esc(left[0].n)}`}</button> <span class="small muted">${left.length} step${left.length>1?'s':''} left</span>`
+    :reached||!T?'<b>✓ Done for today. Bien joué!</b> <span class="small muted">Anything extra is a bonus.</span>'
+    :`<span class="small">✓ Steps done. <b>${tmFmt(T-did)}</b> to go to reach today's time.</span> <button class="btn" id="sessmore">▶ Keep going: ${sessMoreN()} more questions</button>`;
+  return `<div class="card today"><div class="row" style="align-items:baseline"><h2 style="margin:0;margin-right:auto">▶ Today's session</h2><span class="small">${off?'🎄 Day off: anything is a bonus':`<b>${tmFmt(T)}</b> self-study${tutDay?' + 🎓 2 h tutor':''}`}</span></div>
+   ${T?`<div class="bar" style="margin-top:8px" title="Self-study logged today"><i style="width:${(Math.min(1,did/T)*100).toFixed(1)}%;background:var(--ok)"></i></div><div class="small muted" style="margin-top:3px">${tmFmt(did)} of ${tmFmt(T)} done${reached?' ✓':''} · the steps add up to about ${tmFmt(total)}</div>`:''}
+   <div class="row" style="margin:8px 0">${tutChip}${steps}</div>
+   ${action}${!tutDay&&!tut?` <button class="chip" data-tutadd="${k}" style="margin-left:6px" title="Log a tutor session today">+ 🎓 tutor today</button>`:''}</div>`; }
 function sessDone(k){ const st=sessState(); st.done[k]=Date.now(); save(); }
-function sessNext(){ const x=sessInfo().find(x=>!x.done); if(!x){ go('home'); return; }
-  if(x.k==='mis') startQuiz(shuffle(BANK.filter(q=>isDue(q.id)).map(q=>q.id)).slice(0,10),'practice','Today · Mistakes due',{sess:'mis'});
-  else if(x.k==='weak'){ const t=sessWeak(); startQuiz(smartPick(q=>q.test==='written'&&q.topic===t,8),'practice','Today · Weak spot: '+topicName(t),{sess:'weak'}); }
+function sessNext(){ const x=sessInfo().find(x=>!x.done), p=sessPlan(); if(!x){ go('home'); return; }
+  if(x.k==='mis') startQuiz(shuffle(BANK.filter(q=>isDue(q.id)).map(q=>q.id)).slice(0,p.mis||10),'practice','Today · Mistakes due',{sess:'mis'});
+  else if(x.k==='weak'){ const t=sessWeak(); startQuiz(smartPick(q=>q.test==='written'&&q.topic===t,p.weak),'practice','Today · Weak spot: '+topicName(t),{sess:'weak'}); }
   else if(x.k==='vocab'){ sessDone('vocab'); const m=['n','v','a'].find(x=>vsDueCountM(x))||'n', cc=vsWith(m,()=>vsCounts()); const lv=[1,2,3].find(l=>cc.dueL[l]+(l===3?cc.dueL[4]:0))||1; openVS(m,lv); toast('✍ Play through the cards due, then come back to the dashboard for the next step.'); }
-  else startQuiz(shuffle([...smartPick(q=>q.test==='reading',5),...smartPick(q=>q.test==='written',5)]),'practice','Today · Mixed practice',{sess:'mix'}); }
+  else if(x.k==='rules'){ sessDone('rules'); rQuiz=true; rOpen=false; rSort='need'; rCat='all'; rFocus=null; refTab='rules'; go('reference'); toast('🧠 About 5 minutes: say each rule from its question, then tap the card to check.'); }
+  else startQuiz(shuffle([...smartPick(q=>q.test==='reading',p.mix/2),...smartPick(q=>q.test==='written',p.mix/2)]),'practice','Today · Mixed practice',{sess:'mix'}); }
+function sessMore(){ const n=sessMoreN(); startQuiz(shuffle([...smartPick(q=>q.test==='reading',n/2),...smartPick(q=>q.test==='written',n/2)]),'practice','Today · Keep going',{}); }
 const vsDueCountM=m=>vsWith(m,()=>vsCounts().due);
 
 // ===== 🎯 Tutor focus (Dashboard card) =====
