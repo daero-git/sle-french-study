@@ -63,9 +63,10 @@ function mergeS(a,b){
   o.rmem={...(b.rmem||{})}; for(const [k,r] of Object.entries(a.rmem||{})) if(!o.rmem[k]||(r.t||0)>=(o.rmem[k].t||0)) o.rmem[k]=r;
   for(const K of ['vs','vv','va']) if(a[K]||b[K]){ const A=a[K]||{}, B=b[K]||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const m=o[K]={...nw,w:{...(B.w||{})}}; for(const [k,r] of Object.entries(A.w||{})) if(!m.w[k]||(r.t||0)>=(m.w[k].t||0)) m.w[k]=r;
     m.days={...(B.days||{})}; for(const [k,n] of Object.entries(A.days||{})) m.days[k]=Math.max(n,m.days[k]||0); m.en={...(B.en||{}),...(A.en||{})}; m.aen={...(B.aen||{}),...(A.aen||{})}; }
-  if(a.tm||b.tm){ const A=a.tm||{}, B=b.tm||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const sm=new Map(); for(const x of [...(B.s||[]),...(A.s||[])]) sm.set(x[0],x);
+  if(a.tm||b.tm){ const A=a.tm||{}, B=b.tm||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const sm=new Map(); for(const x of [...(B.s||[]),...(A.s||[])]){ const p=sm.get(x[0]); if(!p||x[1]>=p[1]) sm.set(x[0],x); }
     const del={...(B.del||{}),...(A.del||{})}; const tu={...(B.tutor||{})}; for(const [k,v] of Object.entries(A.tutor||{})) if(!tu[k]||(v.t||0)>=(tu[k].t||0)) tu[k]=v;
     o.tm={on:nw.on||null,t:nw.t,del,tutor:tu,s:[...sm.values()].filter(x=>!del[x[0]]).sort((x,y)=>x[0]-y[0])}; }
+  if(a.plan||b.plan) o.plan=((a.plan||{}).t||0)>=((b.plan||{}).t||0)?a.plan:b.plan;
   if(a.na||b.na) o.na=(a.na&&b.na)?((a.na.t||0)>=(b.na.t||0)?a.na:b.na):(a.na||b.na);
   if(a.sess||b.sess){ const A=a.sess||{}, B=b.sess||{}; o.sess=A.day===B.day?{day:A.day,done:{...(B.done||{}),...(A.done||{})}}:((A.day||'')>(B.day||'')?A:B); }
   o.lookups=[...new Set([...(a.lookups||[]),...(b.lookups||[])])].slice(0,60);
@@ -878,16 +879,14 @@ function render(){({home,practice,exams,mistakes,rules:()=>{refTab='cards';view=
 
 // ---------- 📈 Vocabulary progress chart (top of the Dashboard; added 2026-12-16) ----------
 // Counts, per day, the nouns / verbs that have reached the chosen level in ✍ Vocabulary / Spelling, and the distinct
-// adjectives completed in a sentence on those nouns. Derived from timestamps in S.vs / S.vv (r.lt, r.known, r.dt).
+// adjectives that reached it in the 🎨 Adjectives drill. Derived from timestamps in S.vs / S.vv / S.va (r.lt, r.known).
 let vpLv=2;
 function vpSeries(lv){
   const tOf=r=>lv===4?r.known:r.lt&&(lv===2?r.lt[2]||r.lt[3]||r.known:r.lt[3]||r.known);
-  const ev={n:[],v:[],a:[]}, firstAdj={};
-  for(const r of Object.values(S.vs.w)){ const t=tOf(r); if(!t) continue; ev.n.push(t);
-    (r.done||[]).forEach((a,i)=>{ const ta=Math.max(t,(r.dt||[])[i]||t); if(!firstAdj[a]||ta<firstAdj[a]) firstAdj[a]=ta; }); }
+  const ev={n:[],v:[],a:[]};
+  for(const r of Object.values(S.vs.w)){ const t=tOf(r); if(t) ev.n.push(t); }
   for(const r of Object.values(S.vv.w)){ const t=tOf(r); if(t) ev.v.push(t); }
-  for(const [a,r] of Object.entries(S.va.w)){ const t=tOf(r); if(t&&(!firstAdj[a]||t<firstAdj[a])) firstAdj[a]=t; }   // 🎨 Adjectives drill (2026-12-19)
-  ev.a=Object.values(firstAdj);
+  for(const r of Object.values(S.va.w)){ const t=tOf(r); if(t) ev.a.push(t); }   // only the 🎨 Adjectives drill counts (Nick, 2026-12-19)
   const all=[...ev.n,...ev.v,...ev.a]; if(!all.length) return null;
   const d0=Math.min(vsDay(Math.min(...all)),vsDay()-6), d1=vsDay(), days=[];
   for(let d=d0; d<=d1; d++) days.push(d);
@@ -895,10 +894,104 @@ function vpSeries(lv){
   return {days,s:[['Nouns',cum(ev.n),'vp1'],['Verbs',cum(ev.v),'vp2'],['Adjectives',cum(ev.a),'vp3']]};
 }
 const vpDate=d=>new Date(d*DAY+12*36e5).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+// ---------- 📈 Dashboard graph: Words learned · ⏱ Time (150 h goal) · ⭐ XP (2026-12-19) ----------
+let vpView='w';
+// Nick's plan (2026-12-19): 150 h of French by the SLE test on 10 March 2027. 18 h done before tracking started on 19 Dec
+// (14 h tutoring + ~20 min a day self-study since 7 Dec). Tutor 2 h Mon–Thu from 4 Jan. Self-study 30 min on weekdays,
+// 75 min on weekends; Christmas Eve, Christmas, Boxing Day and New Year's Day off. Status: under 30 min red, 30–60 yellow, 1 h+ green.
+// Goal raised to 175 h the same day; to reach it the default plan is 60 min weekdays / 75 min weekends. Goal and minutes are
+// editable in the ⏱ Time view (S.plan, merged on sync by latest change).
+const PLAN={from:'2026-10-30', test:'2027-03-10', goalH:175, baseH:18, track:'2026-12-19', tutorFrom:'2027-01-04', wk:60, we:75,
+  off:['2026-12-24','2026-12-25','2026-12-26','2027-01-01']};
+S.plan=S.plan||{}; for(const k of ['goalH','wk','we']) if(S.plan[k]!=null) PLAN[k]=S.plan[k];
+const kDate=k=>{ const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); };
+const kAdd=(k,n)=>{ const d=kDate(k); d.setDate(d.getDate()+n); return tmKey(d.getTime()); };
+function kRange(a,b){ const out=[]; for(let k=a; k<=b; k=kAdd(k,1)) out.push(k); return out; }   // inclusive
+const planOff=k=>PLAN.off.includes(k);
+const planTutor=k=>k>=PLAN.tutorFrom&&k<PLAN.test&&[1,2,3,4].includes(kDate(k).getDay());
+const planWeekend=k=>[0,6].includes(kDate(k).getDay());
+function planMin(k){ if(k>=PLAN.test||planOff(k)) return 0; return (planTutor(k)?120:0)+(planWeekend(k)?PLAN.we:PLAN.wk); }
+// Status of a day: 'r' under 30 min, 'y' 30–60, 'g' 1 h+, 'off' a planned day off (unless you studied 30+ min), 'none' before tracking
+function dayStatus(k,ms){ const m=ms/60000; if(k<PLAN.track&&!ms) return 'none'; if(planOff(k)&&m<30) return 'off'; return m<30?'r':m<60?'y':'g'; }
+const ST_TXT={r:'✗ under 30 min',y:'◐ 30–60 min',g:'✓ 1 h or more',off:'🎄 day off',none:'before tracking'};
+const hFmt=ms=>{ const h=ms/3600e3; return (h>=10?Math.round(h):Math.round(h*10)/10)+' h'; };
+function goalInfo(){ const T=tmDays(), today=tmKey(Date.now()), H=3600e3;
+  let done=PLAN.baseH*H; for(const [k,ms] of Object.entries(T)) if(k>=PLAN.track&&k<PLAN.test) done+=ms;
+  const tDone=T[today]||0, tPlan=planMin(today), doneY=done-tDone;
+  let planY=PLAN.baseH*H; for(const k of kRange(PLAN.track,kAdd(today,-1))) planY+=planMin(k)*60000;
+  const rest=kRange(today,kAdd(PLAN.test,-1)), studyDays=rest.filter(k=>!planOff(k)).length;
+  let restPlan=0; for(const k of rest) if(k>today) restPlan+=planMin(k)*60000;
+  const proj=done+restPlan+Math.max(0,tPlan*60000-tDone), left=Math.max(0,PLAN.goalH*H-done);
+  const tutorLeft=rest.filter(k=>k>=today&&planTutor(k)).length;
+  return {done,doneY,planY,diff:doneY-planY,tDone,tPlan,proj,left,studyDays,daysLeft:rest.length,need:studyDays?left/studyDays:0,tutorLeft,
+    needSelf:studyDays?Math.max(0,left-tutorLeft*2*H)/studyDays:0}; }
+// Generic SVG pieces. Each chart keeps its tooltips in CHT[id]; bindCharts() wires the hover columns.
+const CHT={};
+function chAxis(W,H,ml,mr,mt,mb,ticks,top,fmt){ const Y=v=>mt+(H-mt-mb)*(1-v/top); return {Y,g:ticks.map(v=>`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" class="vpg"/><text x="${ml-6}" y="${Y(v)+3.5}" text-anchor="end" class="vpt">${fmt(v)}</text>`).join('')}; }
+function chMonths(keys,X,H,today){ let s=''; keys.forEach((k,i)=>{ if(k.endsWith('-01')||i===0) s+=`<text x="${X(i)}" y="${H-6}" class="vpt">${kDate(k).toLocaleDateString(undefined,{month:'short'})}</text>`; });
+  const ti=keys.indexOf(today); if(ti>=0) s+=`<line x1="${X(ti)}" x2="${X(ti)}" y1="6" y2="${H-22}" class="chtoday"/>`; return s; }
+function chHits(id,keys,X,slot,mt,h){ return keys.map((k,i)=>`<rect x="${X(i)-slot/2}" y="${mt}" width="${slot}" height="${h}" class="chit" data-ch="${id}" data-i="${i}"/>`).join(''); }
+function barChart(id,keys,vals,cls,tips,o){ const W=640,H=o.h||170,ml=44,mr=8,mt=10,mb=22,n=keys.length,slot=(W-ml-mr)/n,gap=slot>6?2:1,bw=Math.max(1,slot-gap);
+  const max=Math.max(o.min||1,...vals,...(o.ghost||[])), step=o.step(max), top=Math.ceil(max/step)*step, ticks=[]; for(let v=0;v<=top;v+=step) ticks.push(v);
+  const A=chAxis(W,H,ml,mr,mt,mb,ticks,top,o.fmt), X=i=>ml+i*slot+slot/2, today=tmKey(Date.now());
+  const bar=(i,v,c)=>{ const x=X(i)-bw/2, y0=A.Y(0), y1=Math.min(y0-1,A.Y(v)), r=Math.min(bw/2,2,y0-y1); return `<path d="M${x} ${y0}V${y1+r}Q${x} ${y1} ${x+r} ${y1}H${x+bw-r}Q${x+bw} ${y1} ${x+bw} ${y1+r}V${y0}Z" class="${c}"/>`; };
+  let b=''; keys.forEach((k,i)=>{ if(o.ghost&&o.ghost[i]>0) b+=bar(i,o.ghost[i],'chghost'); if(vals[i]>0) b+=bar(i,vals[i],cls[i]); });
+  const ref=(o.refs||[]).map(([v,l])=>v<=top?`<line x1="${ml}" x2="${W-mr}" y1="${A.Y(v)}" y2="${A.Y(v)}" class="chref"/><text x="${W-mr-2}" y="${A.Y(v)-3}" text-anchor="end" class="vpt">${l}</text>`:'').join('');
+  CHT[id]=tips;
+  return `<div class="vpwrap"><svg viewBox="0 0 ${W} ${H}" class="vpsvg" role="img" aria-label="${esc(o.label)}">${A.g}${ref}${b}${chMonths(keys,X,H,today)}${chHits(id,keys,X,slot,mt,H-mt-mb)}</svg><div class="vptip" data-tip="${id}" hidden></div></div>`; }
+function bindCharts(){ $app.querySelectorAll('.chit').forEach(h=>{ const id=h.dataset.ch, i=+h.dataset.i, wrap=h.closest('.vpwrap'), tip=wrap.querySelector('.vptip');
+  const show=()=>{ const b=wrap.getBoundingClientRect(), hb=h.getBoundingClientRect(); tip.hidden=false; tip.innerHTML=CHT[id][i]; tip.style.left=Math.min(b.width-170,Math.max(0,hb.left-b.left+hb.width+4))+'px'; h.classList.add('on'); };
+  h.onmouseenter=show; h.ontouchstart=show; h.onmouseleave=()=>{ tip.hidden=true; h.classList.remove('on'); }; }); }
+function timeView(){
+  const G=goalInfo(), T=tmDays(), today=tmKey(Date.now()), keys=kRange(PLAN.from,PLAN.test), H=3600e3;
+  const pc=Math.min(1,G.done/(PLAN.goalH*H)), testD=kDate(PLAN.test).toLocaleDateString(undefined,{month:'long',day:'numeric'});
+  const stat=(v,l)=>`<div><div class="tmbig">${v}</div><div class="small muted">${l}</div></div>`;
+  const ahead=G.diff>=0;
+  const head=`<div class="row" style="gap:26px;margin:8px 0">${stat(`${hFmt(G.done)} <span class="small muted">/ ${PLAN.goalH} h</span>`,`done (${PLAN.baseH} h before 19 Dec + what's logged since)`)}${stat(G.daysLeft,`days to the test (${testD})`)}
+    ${stat(tmFmt(G.need),`a day needed from now (${G.studyDays} study days)`)}${stat(`<span style="color:var(--${ahead?'ok':'bad'})">${ahead?'▲':'▼'} ${tmFmt(Math.abs(G.diff))}</span>`,`${ahead?'ahead of':'behind'} the plan (to yesterday)`)}${stat(`<span style="color:var(--${G.proj>=PLAN.goalH*H-1?'ok':'bad'})">${hFmt(G.proj)}</span>`,`by test day if you follow the plan from here${G.proj<PLAN.goalH*H-1?': short of the goal':''}`)}</div>
+    <div class="bar" title="${Math.round(pc*100)}% of ${PLAN.goalH} h"><i style="width:${(pc*100).toFixed(1)}%;background:var(--ok)"></i></div>
+    <p class="small" style="margin:6px 0">Today: <b>${tmFmt(G.tDone)}</b> of <b>${tmFmt(G.tPlan*60000)}</b> planned${planTutor(today)?' (incl. 2 h tutor)':''}${planOff(today)?' (day off 🎄)':''}. Still to do: <b>${hFmt(G.left)}</b>, of which ${G.tutorLeft} tutor sessions = ${G.tutorLeft*2} h, so about <b>${tmFmt(G.needSelf)}</b> of self-study a day.</p>`;
+  // Cumulative hours from 19 Dec: you vs the plan, up to the 150 h line
+  const ck=kRange(PLAN.track,PLAN.test), W=640,Hh=190,ml=44,mr=96,mt=10,mb=22,n=ck.length, slot=(W-ml-mr)/(n-1);
+  const you=[], plan=[]; let a=PLAN.baseH*H, p=PLAN.baseH*H;
+  ck.forEach(k=>{ if(k<=today){ a+=T[k]||0; you.push(a);} p+=planMin(k)*60000; plan.push(p); });
+  const top=Math.max(PLAN.goalH,Math.ceil(Math.max(...plan,...you)/H/25)*25), ticks=[]; for(let v=0;v<=top;v+=25) ticks.push(v);
+  const A=chAxis(W,Hh,ml,mr,mt,mb,ticks,top,v=>v+' h'), X=i=>ml+i*slot, Yh=ms=>A.Y(ms/H);
+  const path=L=>L.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Yh(v).toFixed(1)).join('');
+  const yi=you.length-1, ends=[{t:`Plan ${hFmt(plan[n-1])}`,y:Yh(plan[n-1]),x:X(n-1)},{t:`You ${hFmt(you[yi])}`,y:Yh(you[yi]),x:X(yi)}];
+  if(Math.abs(ends[0].y-ends[1].y)<13&&ends[1].x>W-mr-30) ends[1].y=ends[0].y+13;
+  CHT.cum=ck.map((k,i)=>`<b>${tmDate(kDate(k).getTime())}</b><div><i class="vp1"></i>You: ${i<=yi?hFmt(you[i]):'–'}</div><div><i class="chpl"></i>Plan: ${hFmt(plan[i])}</div>`);
+  const cum=`<h3 style="margin:10px 0 2px">Total hours: you vs the plan</h3><div class="row small vpleg"><span><i class="vp1"></i>You</span><span><i class="chpl"></i>Plan (tutor Mon–Thu from 4 Jan + ${PLAN.wk} min weekdays, ${PLAN.we} min weekends)</span></div>
+    <div class="vpwrap"><svg viewBox="0 0 ${W} ${Hh}" class="vpsvg" role="img" aria-label="Total hours of French, you versus the plan, up to ${PLAN.goalH} hours on ${testD}">${A.g}
+    <line x1="${ml}" x2="${W-mr}" y1="${A.Y(PLAN.goalH)}" y2="${A.Y(PLAN.goalH)}" class="chgoal"/><text x="${ml+4}" y="${A.Y(PLAN.goalH)-4}" class="vpt">goal ${PLAN.goalH} h</text>
+    <path d="${path(plan)}" class="chplan"/><path d="${path(you)}" class="vpl vp1"/><circle cx="${X(yi)}" cy="${Yh(you[yi])}" r="4" class="vpd vp1"/>
+    ${ends.map(e=>`<text x="${Math.min(e.x+8,W-mr+8)}" y="${e.y+4}" class="vplab">${e.t}</text>`).join('')}${chMonths(ck,X,Hh,today)}${chHits('cum',ck,X,slot,mt,Hh-mt-mb)}</svg><div class="vptip" hidden></div></div>`;
+  // Time per day since 30 Oct, coloured by status; the plan shows faintly on days to come
+  const vals=keys.map(k=>k<=today?(T[k]||0)/60000:0), ghost=keys.map(k=>k>=today?planMin(k):0), cls=keys.map(k=>'st-'+dayStatus(k,T[k]||0));
+  const tips=keys.map((k,i)=>{ const ms=T[k]||0, st=dayStatus(k,ms); return `<b>${tmDate(kDate(k).getTime())}</b>${k<=today?`<div>${ms?tmFmt(ms):'nothing logged'}${(S.tm.tutor[k]||{}).on?' (incl. 🎓 2 h)':''}</div><div>${ST_TXT[st]}</div>`:''}${k>=PLAN.track&&k<PLAN.test?`<div class="muted">plan: ${planOff(k)?'day off':tmFmt(planMin(k)*60000)+(planTutor(k)?' (🎓 tutor)':'')}</div>`:''}`; });
+  const daily=`<h3 style="margin:12px 0 2px">Time per day</h3><div class="row small vpleg"><span><i class="st-r"></i>${ST_TXT.r}</span><span><i class="st-y"></i>${ST_TXT.y}</span><span><i class="st-g"></i>${ST_TXT.g}</span><span><i class="chghost"></i>plan for days to come</span></div>
+    ${barChart('day',keys,vals,cls,tips,{h:170,min:60,step:m=>m<=120?30:60,fmt:v=>v?(v>=60?v/60+' h':v+'m'):'0',ghost,refs:[[30,'30 min'],[60,'1 h']],label:'Minutes of French per day since 30 October, coloured red under 30 minutes, yellow 30 to 60, green 1 hour or more'})}`;
+  const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th><th>Status</th><th>Plan</th><th>Total</th></tr>${ck.filter(k=>k<=today).reverse().map(k=>{ const i=ck.indexOf(k); return `<tr><td>${tmDate(kDate(k).getTime())}</td><td>${T[k]?tmFmt(T[k]):'–'}</td><td>${ST_TXT[dayStatus(k,T[k]||0)]}</td><td>${planOff(k)?'off':tmFmt(planMin(k)*60000)}</td><td>${hFmt(you[i])}</td></tr>`; }).join('')}</table></details>`;
+  const ed=`<div class="row small" style="margin-top:8px;gap:12px"><span class="muted">Plan:</span><label>Goal <input type="number" data-plan="goalH" min="20" max="500" value="${PLAN.goalH}" style="width:60px"> h</label><label>Self-study <input type="number" data-plan="wk" min="0" max="300" value="${PLAN.wk}" style="width:56px"> min on weekdays</label><label><input type="number" data-plan="we" min="0" max="400" value="${PLAN.we}" style="width:56px"> min on weekends</label><span class="muted">+ 🎓 2 h Mon–Thu from 4 Jan</span></div>`;
+  return head+cum+daily+tbl+ed; }
+function xpView(){
+  const X=xpDays(), today=tmKey(Date.now()), keys=kRange(PLAN.from,PLAN.test), vals=keys.map(k=>k<=today?X[k]||0:0);
+  const past=keys.filter(k=>k<=today), tot=past.reduce((a,k)=>a+(X[k]||0),0), act=past.filter(k=>X[k]).length, best=past.reduce((b,k)=>(X[k]||0)>(X[b]||0)?k:b,past[0]);
+  const stat=(v,l)=>`<div><div class="tmbig">${v}</div><div class="small muted">${l}</div></div>`;
+  const tips=keys.map(k=>`<b>${tmDate(kDate(k).getTime())}</b>${k<=today?`<div>${X[k]||0} XP${(S.tm.tutor[k]||{}).on?` (incl. 🎓 ${TUTOR_XP})`:''}</div>`:'<div class="muted">to come</div>'}`);
+  const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>XP</th></tr>${past.slice().reverse().map(k=>`<tr><td>${tmDate(kDate(k).getTime())}</td><td>${X[k]||'–'}</td></tr>`).join('')}</table></details>`;
+  return `<div class="row" style="gap:26px;margin:8px 0">${stat(tot,'XP since 30 Oct')}${stat(act?Math.round(tot/act):0,'XP a day, on days you practised')}${stat(best&&X[best]?X[best]:0,`best day${best&&X[best]?' ('+kDate(best).toLocaleDateString(undefined,{month:'short',day:'numeric'})+')':''}`)}${stat(S.game.daily,'daily goal')}</div>
+    ${barChart('xp',keys,vals,keys.map(()=>'chxp'),tips,{h:170,min:S.game.daily,step:m=>m<=200?50:m<=500?100:m<=1000?250:500,fmt:v=>v,refs:[[S.game.daily,'daily goal']],label:'XP earned per day since 30 October'})}
+    <p class="small muted" style="margin:4px 0 0">XP with a date: questions, timed tests, ✍ Vocabulary / Spelling, words saved and 🎓 tutor sessions (${TUTOR_XP} each).</p>${tbl}`; }
 function progressCard(){
+  const tabs=`<div class="row small" style="gap:4px">${[['w','📚 Words'],['t',`⏱ Time · ${PLAN.goalH} h goal`],['x','⭐ XP']].map(([k,l])=>`<button class="chip${vpView===k?' on':''}" data-vpv="${k}">${l}</button>`).join('')}</div>`;
+  if(vpView==='t') return `<div class="card vpc"><div class="row"><h2 style="margin:0;margin-right:auto">⏱ Time · ${PLAN.goalH} h by test day</h2>${tabs}</div>${timeView()}</div>`;
+  if(vpView==='x') return `<div class="card vpc"><div class="row"><h2 style="margin:0;margin-right:auto">⭐ XP per day</h2>${tabs}</div>${xpView()}</div>`;
+  return wordsCard(tabs); }
+function wordsCard(tabs){
   const D=vpSeries(vpLv), lvl={2:'Level 2+',3:'Level 3+',4:'Known'};
   const sw=`<div class="row small" style="gap:4px">${[2,3,4].map(k=>`<button class="chip" data-vplv="${k}" style="${vpLv===k?'outline:2px solid var(--accent)':''}">${lvl[k]}</button>`).join('')}</div>`;
-  const head=`<div class="row"><h2 style="margin:0;margin-right:auto">📈 Words learned</h2>${sw}</div>`;
+  const head=`<div class="row"><h2 style="margin:0;margin-right:auto">📈 Words learned</h2>${tabs}</div><div class="row small" style="margin-top:6px">${sw}</div>`;
   if(!D) return `<div class="card vpc">${head}<p class="small muted">The chart starts when your first word reaches ${lvl[vpLv]} in ✍ Vocabulary / Spelling.</p></div>`;
   const W=640,H=200,ml=34,mr=86,mt=10,mb=24, n=D.days.length, max=Math.max(4,...D.s.flatMap(x=>x[1]));
   const step=max<=10?2:max<=25?5:max<=60?10:max<=150?25:max<=300?50:100, top=Math.ceil(max/step)*step;
@@ -909,12 +1002,15 @@ function progressCard(){
   const ends=D.s.map(([nm,v,c])=>({nm,c,v:v[n-1],y:Y(v[n-1])})).sort((a,b)=>a.y-b.y); for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<13) ends[i].y=ends[i-1].y+13;
   const lines=D.s.map(([nm,v,c])=>`<path d="${v.map((y,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(y).toFixed(1)).join('')}" class="vpl ${c}"/><circle cx="${X(n-1)}" cy="${Y(v[n-1])}" r="4" class="vpd ${c}"/>`).join('');
   const lab=ends.map(e=>`<text x="${W-mr+8}" y="${e.y+4}" class="vplab">${e.nm} ${e.v}</text>`).join('');
-  const legend=`<div class="row small vpleg">${D.s.map(([nm,,c])=>`<span><i class="${c}"></i>${nm}</span>`).join('')}<span class="muted">${lvl[vpLv]}: nouns and verbs that reached it · adjectives completed in a sentence on those nouns, or that reached it in 🎨 Adjectives</span></div>`;
+  const legend=`<div class="row small vpleg">${D.s.map(([nm,,c])=>`<span><i class="${c}"></i>${nm}</span>`).join('')}<span class="muted">${lvl[vpLv]}: words that reached it in ✍ Vocabulary / Spelling (🏷 Nouns, 📚 Verbs, 🎨 Adjectives)</span></div>`;
   const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th>${D.s.map(x=>`<th>${x[0]}</th>`).join('')}</tr>${D.days.map((d,i)=>[d,i]).reverse().slice(0,30).map(([d,i])=>`<tr><td>${vpDate(d)}</td>${D.s.map(x=>`<td>${x[1][i]}</td>`).join('')}</tr>`).join('')}</table></details>`;
   return `<div class="card vpc">${head}${legend}<div class="vpwrap"><svg viewBox="0 0 ${W} ${H}" class="vpsvg" role="img" aria-label="Nouns, verbs and adjectives learned over time">${grid}${xl}${lines}${lab}<line id="vpx" class="vpx" y1="${mt}" y2="${H-mb}" x1="-9" x2="-9"/><rect id="vphit" x="${ml}" y="${mt}" width="${W-ml-mr}" height="${H-mt-mb}" fill="transparent"/></svg><div id="vptip" class="vptip" hidden></div></div>${tbl}</div>`;
 }
 function bindProgress(){
   $app.querySelectorAll('[data-vplv]').forEach(b=>b.onclick=()=>{ vpLv=+b.dataset.vplv; render(); });
+  $app.querySelectorAll('[data-vpv]').forEach(b=>b.onclick=()=>{ vpView=b.dataset.vpv; render(); });
+  bindCharts();
+  $app.querySelectorAll('[data-plan]').forEach(i=>i.onchange=()=>{ const v=parseFloat(i.value); if(!(v>=0)) return; PLAN[i.dataset.plan]=S.plan[i.dataset.plan]=v; S.plan.t=Date.now(); save(); render(); });
   const hit=document.getElementById('vphit'); if(!hit) return; const D=vpSeries(vpLv), svg=hit.ownerSVGElement, tip=document.getElementById('vptip'), xl=document.getElementById('vpx');
   const W=640,ml=34,mr=86,n=D.days.length;
   const show=e=>{ const b=svg.getBoundingClientRect(), px=(e.clientX-b.left)*W/b.width; const i=Math.max(0,Math.min(n-1,Math.round((px-ml)/((W-ml-mr)/Math.max(1,n-1)))));
@@ -926,7 +1022,7 @@ function bindProgress(){
 // ---------- ⏱ Study timer (added 2026-12-19, Nick's request) ----------
 // Start / stop from the header button. Sessions are saved as [start, end] in S.tm.s (merged on sync/import; deleted
 // sessions are kept as S.tm.del[start] so a sync doesn't bring them back). A running timer survives a reload (S.tm.on).
-// Time per day is split at midnight. The Dashboard card shows today, the last 7 days, the daily average and a 30-day chart.
+// Time per day is split at midnight. Time in the app is also counted automatically (see AUTO_IDLE). Calendar: calView.
 S.tm=S.tm||{}; S.tm.s=S.tm.s||[]; S.tm.tutor=S.tm.tutor||{}; S.tm.del=S.tm.del||{}; S.tm.on=S.tm.on||null;
 let tmH=null;
 // 🎓 Tutor sessions (2026-12-19): a checkbox on each day of the calendar. S.tm.tutor[YYYY-MM-DD] = {on:1|0, t}. Adds 2 h and TUTOR_XP.
@@ -947,14 +1043,29 @@ function tmToggle(){ const now=Date.now();
       if(k===null) return; const n=parseFloat(k); if(!(n>=0)) return; end=S.tm.on+Math.min(dur,n*60000); }
     if(end-S.tm.on>=10000) S.tm.s.push([S.tm.on,end]);
     const len=end-S.tm.on; S.tm.on=null; tmSave(); toast(len>=10000?`⏱ Saved ${tmFmt(len)}. Today: ${tmFmt(tmDays()[tmKey(now)]||0)}`:'⏱ Timer stopped (under 10 seconds, not saved)'); }
-  else { S.tm.on=now; tmSave(); toast('⏱ Timer started. Bon travail!'); }
+  else { S.tm.on=now; tmSave(); toast('⏱ Timer started for study away from the app. Time in the app counts by itself.'); }
   tmUpd(); if(view==='home') render(); }
 function tmUpd(){ const b=document.getElementById('tmbtn'), now=Date.now(), today=tmDays()[tmKey(now)]||0;
-  if(b){ b.classList.toggle('on',!!S.tm.on); b.textContent=S.tm.on?`⏸ ${tmClock(now-S.tm.on)} · today ${tmFmt(today)}`:`⏱ Start timer${today>=60000?` · today ${tmFmt(today)}`:''}`;
-    b.title=S.tm.on?'Stop the study timer':'Start the study timer: press it when you begin French practice, and again when you stop. Time per day is on the Dashboard.'; }
+  if(b){ b.classList.toggle('on',!!S.tm.on); b.textContent=S.tm.on?`⏸ ${tmClock(now-S.tm.on)} away · today ${tmFmt(today)}`:`${tmLive?'🟢':'⏱'} ${tmFmt(today)} today`;
+    b.title=S.tm.on?'Stop the timer for study away from the app':`Time in the app counts by itself while you use it${tmLive?' (counting now)':' (paused: no tap or key for 5 minutes)'}. Press to time study away from the app (books, podcasts…).`; }
   const t=document.getElementById('tmnow'); if(t) t.textContent=tmFmt(today);
   if(S.tm.on&&!tmH) tmH=setInterval(tmUpd,1000); if(!S.tm.on&&tmH){ clearInterval(tmH); tmH=null; } }
 { const b=document.getElementById('tmbtn'); if(b) b.onclick=tmToggle; }
+// Automatic time (2026-12-19): time with the app open and in use counts by itself. Every 15 s, if the page is visible and
+// you tapped, typed or scrolled in the last 5 minutes, the current session [start, end, 'a'] grows. Paused while the manual
+// timer runs (no double counting). Saved to the browser every minute and synced every 10 minutes / when the app is hidden.
+const AUTO_IDLE=5*60e3; let tmAct=Date.now(), tmCur=null, tmLoc=0, tmSync=Date.now(), tmLive=false;
+['pointerdown','keydown','touchstart','wheel','scroll','input','mousemove'].forEach(e=>addEventListener(e,()=>{ const was=Date.now()-tmAct>=AUTO_IDLE; tmAct=Date.now(); if(was) tmAuto(); },{passive:true,capture:true}));
+function tmAuto(){ const now=Date.now(); tmLive=document.visibilityState==='visible'&&now-tmAct<AUTO_IDLE&&!S.tm.on;
+  if(tmLive){ const cur=tmCur&&S.tm.s.find(x=>x[0]===tmCur[0]);
+    if(cur&&now-cur[1]<=45e3) cur[1]=now; else { tmCur=[now,now,'a']; S.tm.s.push(tmCur); }
+    S.tm.t=now;
+    if(now-tmSync>10*60e3){ tmSync=now; tmLoc=now; save(); }
+    else if(now-tmLoc>60e3){ tmLoc=now; try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} } }
+  tmUpd(); }
+setInterval(tmAuto,15e3);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'){ tmAuto(); tmSync=Date.now(); save(); } else { tmAct=Date.now(); tmAuto(); } });
+addEventListener('pagehide',()=>{ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} });
 // Last n days, oldest first: [{k, d (midnight), ms}]
 function tmSeries(n){ const D=tmDays(), out=[]; for(let i=n-1;i>=0;i--){ const d=tmMid(Date.now(),-i); out.push({k:tmKey(d),d,ms:D[tmKey(d)]||0}); } return out; }
 const tmDate=d=>new Date(d).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
@@ -962,16 +1073,17 @@ function tmCard(){
   const now=Date.now(), D=tmDays(), today=D[tmKey(now)]||0, L30=tmSeries(30), L7=L30.slice(-7), w7=L7.reduce((a,x)=>a+x.ms,0);
   const first=Object.keys(D).sort()[0], since=first?L30.findIndex(x=>x.k>=first):-1, used=since<0?[]:L30.slice(since), avg=used.length?used.reduce((a,x)=>a+x.ms,0)/used.length:0;
   let streak=0; for(let i=L30.length-1;i>=0;i--){ if(L30[i].ms>=60000) streak++; else if(i<L30.length-1) break; }   // today doesn't break it yet
-  const btn=`<button class="btn${S.tm.on?' secondary':''}" data-tm="go">${S.tm.on?'⏸ Stop the timer':'⏱ Start the timer'}</button>`;
+  const btn=`<button class="btn${S.tm.on?'':' secondary'}" data-tm="go" title="For study away from the app; time in the app counts by itself">${S.tm.on?'⏸ Stop the away timer':'⏱ Time study away from the app'}</button>`;
   const head=`<div class="row"><h2 style="margin:0;margin-right:auto">⏱ Study time & XP</h2>${btn}</div>`;
-  if(!S.tm.s.length&&!S.tm.on) return `<div class="card tmc">${head}<p class="small muted">Press <b>⏱ Start timer</b> (top of every page) when you begin French practice, and press it again when you stop. Your time per day shows up in the calendar. <button class="chip" data-tm="add">+ Add time by hand</button></p>${calView()}</div>`;
   const stat=(v,l,id)=>`<div><div class="tmbig"${id?` id="${id}"`:''}>${v}</div><div class="small muted">${l}</div></div>`;
-  const sess=S.tm.s.map((x,i)=>[x,i]).filter(([x])=>tmKey(x[0])===tmKey(now)||tmKey(x[1])===tmKey(now));
-  const chips=sess.map(([x])=>`<span class="chip" style="cursor:default">${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')+(S.tm.on?`<span class="chip on" style="cursor:default">${tmHm(S.tm.on)}– now (running)</span>`:'');
+  const sess=S.tm.s.filter(x=>(tmKey(x[0])===tmKey(now)||tmKey(x[1])===tmKey(now))&&x[1]-x[0]>=30000);
+  const sum=f=>sess.filter(f).reduce((a,x)=>a+x[1]-x[0],0), inApp=sum(x=>x[2]==='a'), away=sum(x=>x[2]!=='a')+(S.tm.on?now-S.tm.on:0), tut=(S.tm.tutor[tmKey(now)]||{}).on;
+  const parts=[`📱 in the app <b>${tmFmt(inApp)}</b>${tmLive?' 🟢':''}`,`⏱ away <b>${tmFmt(away)}</b>${S.tm.on?' (running)':''}`]; if(tut) parts.push('🎓 tutor <b>2 h</b>');
+  const chips=`<span>${parts.join(' · ')}</span> <details style="display:inline"><summary class="muted">sessions (${sess.length})</summary><div class="tmsess">${sess.map(x=>`<span class="chip" style="cursor:default">${x[2]==='a'?'📱':'⏱'} ${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')||'<span class="muted">none</span>'}</div></details>`;
   const cal=calView();
   return `<div class="card tmc">${head}
-    <div class="row" style="margin:10px 0;gap:28px">${stat(tmFmt(today),'today','tmnow')}${stat(tmFmt(w7),'last 7 days')}${stat(tmFmt(avg),`a day on average (${used.length<30?'since you started':'last 30 days'})`)}${stat(streak,`day${streak===1?'':'s'} in a row`)}</div>
-    <div class="small" style="margin-bottom:10px"><b>Today's sessions:</b><div class="tmsess">${chips||'<span class="muted">none yet</span>'}<button class="chip" data-tm="add">+ Add time by hand</button></div></div>${cal}</div>`;
+    <div class="row" style="margin:10px 0;gap:28px">${stat(tmFmt(today),'today','tmnow')}${stat(tmFmt(w7),'last 7 days')}${stat(tmFmt(avg),`a day on average (${used.length<30?'since you started':'last 30 days'})`)}${stat(streak,`day${streak===1?'':'s'} in a row`)}${stat(tmFmt(planMin(tmKey(now))*60000),'planned for today')}</div>
+    <div class="small" style="margin-bottom:10px"><b>Today:</b> ${chips} <button class="chip" data-tm="add">+ Add time by hand</button></div>${cal}</div>`;
 }
 function bindTm(){
   $app.querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{ if(b.dataset.tm==='go') return tmToggle();
@@ -993,7 +1105,6 @@ function xpDays(){ const D={}, add=(t,x)=>{ if(!t||!x) return; const k=tmKey(t);
   for(const K of ['vs','vv','va']) for(const r of Object.values((S[K]||{}).w||{})){ (r.h||[]).forEach((x,i,H)=>{ if(x.ok&&(i===0||dayKey(H[i-1].t)!==dayKey(x.t))) add(x.t,2); }); if(r.known) add(r.known,20); }
   return D; }
 let calM=0;   // months back from this one
-const calShade=ms=>{ const m=ms/60000; return m<=0?0:m<15?1:m<30?2:m<60?3:4; };
 const calTime=ms=>{ const m=Math.round(ms/60000); return m<60?m+'m':Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
 function calView(){
   const T=tmDays(), X=xpDays(), now=new Date(), first=new Date(now.getFullYear(),now.getMonth()+calM,1), y=first.getFullYear(), mo=first.getMonth();
@@ -1004,14 +1115,15 @@ function calView(){
     tt+=ms; tx+=xp; if(ms>=60000||xp) nd++; if((S.tm.tutor[k]||{}).on) ntu++; if(!fut) rows.push([t,ms,xp]);
     const lbl=new Date(t).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
     const tut=(S.tm.tutor[k]||{}).on;
-    cells.push(`<div class="calc cs${calShade(ms)}${k===todayK?' caltoday':''}${fut?' calfut':''}" title="${lbl}: ${ms?tmFmt(ms):'no time logged'}${tut?' (incl. 2 h tutor session)':''} · ${xp} XP"><div class="cald">${d}</div>${fut?'':`<div class="calt">${ms>=60000?calTime(ms):'&nbsp;'}</div><div class="calxp">${xp?xp+' XP':'&nbsp;'}</div><label class="caltut" title="2-hour tutor session: adds 2 h and ${TUTOR_XP} XP"><input type="checkbox" data-tut="${k}" ${(S.tm.tutor[k]||{}).on?'checked':''}> 🎓 2h</label>`}</div>`); }
+    const st=fut?'fut':dayStatus(k,ms), pm=planMin(k), pl=k>=PLAN.track&&k<PLAN.test?(planOff(k)?'🎄 off':`plan ${calTime(pm*60000)}${planTutor(k)?' 🎓':''}`):'';
+    cells.push(`<div class="calc st-${st}${k===todayK?' caltoday':''}" title="${lbl}: ${ms?tmFmt(ms):'no time logged'}${tut?' (incl. 2 h tutor session)':''} · ${xp} XP${st!=='fut'?' · '+ST_TXT[st]:''}${pl?' · '+pl:''}"><div class="cald">${d}${st!=='fut'&&st!=='none'?` <span class="calst">${ST_TXT[st].split(' ')[0]}</span>`:''}</div>${fut?`<div class="calxp">${pl}</div>`:`<div class="calt">${ms>=60000?calTime(ms):'&nbsp;'}</div><div class="calxp">${xp?xp+' XP':'&nbsp;'}</div><label class="caltut" title="2-hour tutor session: adds 2 h and ${TUTOR_XP} XP"><input type="checkbox" data-tut="${k}" ${(S.tm.tutor[k]||{}).on?'checked':''}> 🎓 2h</label>`}</div>`); }
   const wd=[...Array(7)].map((_,i)=>new Date(2024,0,7+i).toLocaleDateString(undefined,{weekday:'short'}));
   const mname=first.toLocaleDateString(undefined,{month:'long',year:'numeric'});
   const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th><th>XP</th></tr>${rows.reverse().map(([t,ms,xp])=>`<tr><td>${tmDate(t)}${(S.tm.tutor[tmKey(t)]||{}).on?' 🎓':''}</td><td>${ms?tmFmt(ms):'–'}</td><td>${xp||'–'}</td></tr>`).join('')}</table></details>`;
   return `<div class="row" style="margin:4px 0 6px;align-items:center"><button class="chip" data-calm="-1" title="Previous month">‹</button><b style="min-width:9em;text-align:center">📅 ${mname}</b><button class="chip" data-calm="1" ${calM>=0?'disabled':''} title="Next month">›</button>
     <span class="small muted" style="margin-left:auto">This month: <b>${tmFmt(tt)}</b> · <b>${tx}</b> XP · ${nd} day${nd===1?'':'s'} studied${ntu?` · 🎓 ${ntu} tutor session${ntu===1?'':'s'}`:''}</span></div>
     <div class="cal">${wd.map(x=>`<div class="calh">${x}</div>`).join('')}${cells.join('')}</div>
-    <div class="row small muted calleg">Shading = time on the timer: <span><i class="cs0"></i>none</span><span><i class="cs1"></i>under 15 min</span><span><i class="cs2"></i>15–30</span><span><i class="cs3"></i>30–60</span><span><i class="cs4"></i>1 h+</span> · XP = everything earned that day · tick 🎓 2h on a day you had your tutor (+2 h, +${TUTOR_XP} XP)</div>${tbl}`;
+    <div class="row small muted calleg">Time that day: <span><i class="st-r"></i>${ST_TXT.r}</span><span><i class="st-y"></i>${ST_TXT.y}</span><span><i class="st-g"></i>${ST_TXT.g}</span><span><i class="st-off"></i>${ST_TXT.off}</span> · days to come show the plan · XP = everything earned that day · tick 🎓 2h on a day you had your tutor (+2 h, +${TUTOR_XP} XP)</div>${tbl}`;
 }
 // ---------- 🎯 Assessment priorities, tracked on the Dashboard (moved from the study guide 2026-12-16) ----------
 const READ_PRIO=[['inference','Inference: what the text implies'],['paraphrase','Paraphrase: the option that says the same thing'],['detail','Finding a detail'],['main-idea','Main idea vs secondary ideas'],['purpose','Purpose of the text'],['cloze','Cloze: connectors and vocabulary in context'],['vocab','Precise vocabulary']];
@@ -1352,7 +1464,7 @@ function navIndex(){
   [['guide','📋','Study guide','syllabus assessment'],['struct','🧩','Sentence structure','analyse grammar clauses'],['rules','🧠','Rules to memorise','proof tracked cheat sheet'],
    ['tenses','📘','Verb tenses','temps'],['cards','📏','Rule cards','topics'],['tools','🔗','Tools','links dictionaries']]
     .forEach(([k,i,t,kw])=>add(i,t,'Reference',kw,ref(k),4));
-  [['words','★','All my words','word bank vocabulaire'],['nouns','🏷','Nouns & adjectives','noms adjectifs gender'],['verbs','📚','Verbs · Bescherelle','conjugation conjugaison tables'],['practice','✍','Vocabulary / Spelling','sentence practice levels review words drill nouns verbs spelling conjugation tenses']]
+  [['words','★','All my words','word bank vocabulaire'],['nouns','🏷','Nouns','noms adjectifs gender'],['verbs','📚','Verbs · Bescherelle','conjugation conjugaison tables'],['practice','✍','Vocabulary / Spelling','sentence practice levels review words drill nouns verbs spelling conjugation tenses']]
     .forEach(([k,i,t,kw])=>add(i,t,'Vocabulaire',kw,()=>{wbTab=k; go('words');},5));
   [['types','✍','Question types'],['reading','📖','Reading strategies']].forEach(([k,i,t])=>add(i,t,'Test strategy','',strat(k),4));
   [['prep','How the oral test works'],['errors','Your frequent oral errors'],['questions','Oral interview questions'],['roleplays','Oral role plays'],['phrases','Useful oral phrases']]
@@ -1615,7 +1727,7 @@ function updNav(){const b=document.querySelector('#nav [data-v="words"]'); if(b)
 let wbFilter='', fc=null, wbTab='words';
 // Old meaning flashcards: replaced by ✍ Sentence practice (2026-12-11), now ✍ Vocabulary / Spelling; the flashcard history page was removed 2026-12-16 (data kept in S.words[].h).
 const fcLast=e=>(e.h||[]).slice(-10);
-function wbTabs(){const c=wordCounts();return `<div class="row" style="margin-bottom:12px">${[['words',`★ All words (${S.words.length})`],['practice',`✍ Vocabulary / Spelling${(()=>{const n=vsDueCount();return n?' ('+n+' due)':'';})()}`],['nouns',`🏷 Nouns & adjectives (${c.noun})`],['verbs',`📚 Verbs · Bescherelle (${c.verb})`]].map(([k,l])=>`<button class="btn ${wbTab===k?'':'secondary'}" data-wt="${k}">${l}</button>`).join('')}</div>`;}
+function wbTabs(){const c=wordCounts();return `<div class="row" style="margin-bottom:12px">${[['words',`★ All words (${S.words.length})`],['practice',`✍ Vocabulary / Spelling${(()=>{const n=vsDueCount();return n?' ('+n+' due)':'';})()}`],['nouns',`🏷 Nouns (${c.noun})`],['verbs',`📚 Verbs · Bescherelle (${c.verb})`]].map(([k,l])=>`<button class="btn ${wbTab===k?'':'secondary'}" data-wt="${k}">${l}</button>`).join('')}</div>`;}
 function bindWbTabs(){ $app.querySelectorAll('[data-wt]').forEach(b=>b.onclick=()=>{wbTab=b.dataset.wt; if(wbTab==='nouns'){naTab='nouns';naDrill=null;} words();window.scrollTo(0,0);}); }
 // Each saved word is a noun, a verb or other: worked out when it is added, and changeable on its card.
 function wordPos(e){
@@ -1876,7 +1988,7 @@ function pickNoun(filter){ const mine=new Set(myNouns()); const L=allNouns().fil
 
 // ===== View =====
 let naTab='nouns', naSel=null, naQ='', naMine=false, naHideG=false, naDrill=null;
-function naTabs(){ return wbTabs()+`<div class="row" style="margin-bottom:12px">${[['nouns','🏷 Nouns & their adjectives'],['gender','⚥ Gender drill'],['find','🔍 Find the noun']].map(([k,l])=>`<button class="btn ${naTab===k?'':'secondary'}" data-nat="${k}">${l}</button>`).join('')}</div>`; }
+function naTabs(){ return wbTabs()+`<div class="row" style="margin-bottom:12px">${[['nouns','🏷 Nouns'],['gender','⚥ Gender drill'],['find','🔍 Find the noun']].map(([k,l])=>`<button class="btn ${naTab===k?'':'secondary'}" data-nat="${k}">${l}</button>`).join('')}</div>`; }
 function nounsView(){
   if(naTab!=='nouns') return naDrillView();
   const mine=new Set(myNouns()), q=fold(naQ).trim();
@@ -2194,7 +2306,7 @@ const VS_MODES={
      fix:(w,s)=>{ const ne=prompt(`English for « ${w} » (the noun, singular):`,enNoun(w)||''); if(ne!=null&&ne.trim()) S.vs.en[w]=ne.trim();
        const ae=prompt(`English for the adjective « ${s.a} »:`,enAdj(s.a)||''); if(ae!=null&&ae.trim()) S.vs.aen[s.a]=ae.trim(); },
      help:`Type the missing noun. The adjective next to it and the English underneath tell you which word it is.`,
-     order:`Your own nouns from ★ All words come first, then the most frequent nouns from 🏷 Nouns & adjectives.`},
+     order:`Your own nouns from ★ All words come first, then the most frequent nouns from 🏷 Nouns.`},
   v:{L:{w:'verb',ws:'verbs',c:'tense',cs:'tenses'}, ctxs:w=>VV_T.map(x=>x[0]), spec:(w,t)=>vvSpec(w,t), sent:(w,a,s)=>vvSentence(w,a,s), queue:()=>vvQueue(), cname:a=>VV_TN[a]||a,
      gloss:w=>{const e=vvEn(w); return e?'to '+e:'';}, head:w=>w,
      info:(w,s)=>`« ${esc(w)} » = to ${esc(vvEn(w)||'?')} · ${esc(VV_TN[s.a])}`,
@@ -2367,7 +2479,7 @@ function vsDrill(){
 document.addEventListener('keydown',e=>{ if(view!=='words'||wbTab!=='practice'||!vsq||!vsq.res) return; if(e.key==='Enter'&&e.target.id!=='vsnext'){ const b=document.getElementById('vsnext'); if(b){ e.preventDefault(); b.click(); } } });
 function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCounts().due)+vsWith('a',()=>vsCounts().due); }
 window.SLE_VS_TEST={vsOk,vsAdjs,vsSentence,vsSpec,vsQueueNew,vsCounts,vsAnswer,myNouns,enNoun,enAdj,vsStart,vsDay,vsLevel,vsMigrate,openVS,NA,S:()=>S,open:()=>{wbTab='practice'; go('words');},vvSentence,vvEnglish,vvQueue,vvConj,vvEn,mode:m=>{vsMode=m;},VV_T,vsDrill,vsView,vsq:()=>vsq}; // for headless tests
-window.SLE_VA_T={vaNouns,vaSpec,vaSentence,vaOk,vaQueue,myAdjs,tmDays,tmToggle}; // for headless tests
+window.SLE_VA_T={vaNouns,vaSpec,vaSentence,vaOk,vaQueue,myAdjs,tmDays,tmToggle,tmAuto,goalInfo,planMin,PLAN}; // for headless tests
 
 // ===== ▶ Today's session: one button that walks through a 20–30 min mix =====
 const SESS_STEPS=[['mis','❌','Mistakes due','up to 10 to review'],['weak','🎯','Weak spot',''],['vocab','✍','Vocabulary / Spelling','cards due today'],['mix','🔀','Mixed practice','5 Reading + 5 Written, mostly new']];
@@ -2402,7 +2514,7 @@ function focusCard(){
   const lvBtns=m=>{ const c=vsWith(m,()=>vsCounts()); return [1,2,3].map(lv=>{ const d=c.dueL[lv]+(lv===3?c.dueL[4]:0)+(lv===1?Math.min(c.room,vsWith(m,()=>vsQueueNew().length)):0), V=VS_LV[lv];
     return `<button class="chip${d?' on':''}" data-fvs="${m}${lv}" title="${V.n}: ${V.t}">${V.i} ${V.n}${d?` · ${d}`:' ✓'}</button>`; }).join(''); };
   return `<div class="card focus"><h2>🎯 Daily focus</h2><p class="small muted">Your tutor's three priorities: do these three every day, as time allows. Numbers on the level buttons = cards to play today.</p><table class="sk">
-   ${row(1,'⚥ Gender (le / la)','Know each noun\'s gender, with the adjectives that go with it.',naAcc('gender'),`<button class="chip on" data-fdr="gender">⚥ Gender drill</button><button class="chip" data-fdr="nouns">🏷 Nouns & adjectives</button>`)}
+   ${row(1,'⚥ Gender (le / la)','Know each noun\'s gender, with the adjectives that go with it.',naAcc('gender'),`<button class="chip on" data-fdr="gender">⚥ Gender drill</button><button class="chip" data-fdr="nouns">🏷 Nouns</button>`)}
    ${row(2,'✍ Vocabulary / Spelling','Type the word in a sentence, spelled exactly (endings, accents). Play each level on its own.',vsAcc(),`<div class="small" style="margin:2px 0">🏷 Nouns: ${lvBtns('n')}</div><div class="small" style="margin:2px 0">📚 Verbs: ${lvBtns('v')}</div><div class="small">🎨 Adjectives: ${lvBtns('a')}</div>`)}
    ${row(3,'🔍 Find the noun that rules the adjective','Which noun (and is it singular or plural, masculine or feminine) decides the ending?',naAcc('find'),`<button class="chip on" data-fdr="find">🔍 Find-the-noun drill</button>`)}
    </table></div>`;
