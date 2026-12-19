@@ -185,6 +185,7 @@ function explainHTML(q,choice){
   const t=TOPICS[q.topic], RL=rulesFor(q);
   if(RL.length) h+=rmFeedback(RL,ok,q);
   else if(t) h+=`<details${ok?'':' open'}><summary>Rule card: ${esc(t.name)}</summary><div class="rule">${t.card}</div></details>`;
+  if(!ok) h+=`<div class="row" style="margin-top:10px"><button class="btn secondary" data-askq="${esc(q.id)}" data-askc="${choice||0}" title="Copies a ready-made question about this mistake and opens Claude. Uses your Claude subscription.">🤖 Ask Claude about this</button></div>`;
   return h+'</div>';
 }
 
@@ -378,6 +379,24 @@ function guideView(){
   $app.querySelectorAll('[data-gf]').forEach(b=>b.onclick=()=>{gFilter=b.dataset.gf;reference();});
   $app.querySelectorAll('[data-grules]').forEach(b=>b.onclick=()=>{ rFocus=b.dataset.grules.split(','); refTab='rules'; reference(); window.scrollTo(0,0); });
 }
+// 🤖 Ask Claude (2026-12-19): no API. The button copies a prompt about the mistake and opens claude.ai (prefilled with ?q= where
+// that works; otherwise the user pastes), so it uses Nick's own Claude subscription and simply stops working when that limit is reached.
+const plain=x=>String(x||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/\*\*/g,'').replace(/[ \t]+/g,' ').trim();
+function askPrompt(q,choice){
+  let pass=plain(q.passage);
+  if(pass.length>1400){ const n=blankNum(q), at=Math.max(0,n!=null?pass.indexOf(`(${n}) ____`):pass.indexOf('____')); pass='…'+pass.slice(Math.max(0,at-700),at+500)+'…'; }
+  const r=rulesFor(q)[0], t=TOPICS[q.topic];
+  const rule=r?`${r.title}: ${plain(r.a)}`:(t?plain(t.card):'');
+  return [`I'm studying for the Canadian federal public service French test (SLE, ${q.test==='reading'?'Reading comprehension':'Written expression'}, aiming for level ${q.test==='reading'?'C':'B/C'}). I got this question wrong. Explain my mistake directly and simply, in English with the French examples: why my answer doesn't work in THIS sentence, why the right answer does, and a quick trick to get it right next time. Then give me 3 short new practice sentences on the same point (answers at the end). Keep it short.`,
+    pass?`\nText:\n${pass}`:'', `\nQuestion: ${plain(q.q)}`, `Options:\n${q.opts.map((o,i)=>`(${i+1}) ${plain(o)}`).join('\n')}`,
+    choice?`\nMy answer: (${choice}) ${plain(q.opts[choice-1])}`:'\nMy answer: none (I skipped it)', `Correct answer: (${q.a}) ${plain(q.opts[q.a-1])}`,
+    q.why?`The app's explanation: ${plain(q.why)}`:'', rule?`\nThe rule I'm studying: ${rule}`:''].filter(Boolean).join('\n'); }
+function copyText(txt){ try{ if(navigator.clipboard&&window.isSecureContext) return navigator.clipboard.writeText(txt).then(()=>true,()=>copyOld(txt)); }catch(e){} return Promise.resolve(copyOld(txt)); }
+function copyOld(txt){ const a=document.createElement('textarea'); a.value=txt; a.setAttribute('readonly',''); a.style.cssText='position:fixed;top:-1000px;opacity:0'; document.body.appendChild(a); a.select(); let ok=false; try{ ok=document.execCommand('copy'); }catch(e){} a.remove(); return ok; }
+document.addEventListener('click',e=>{ const b=e.target.closest('[data-askq]'); if(!b) return; const q=byId[b.dataset.askq]; if(!q) return;
+  const txt=askPrompt(q,+b.dataset.askc||0);
+  copyText(txt).then(ok=>toast(ok?'📋 Copied. If Claude opens empty, paste it in.':'Could not copy: Claude will open with the question filled in.'));
+  window.open('https://claude.ai/new?q='+encodeURIComponent(txt.length>6000?txt.slice(0,6000):txt),'_blank','noopener'); });
 // After an answer (2026-12-19): the 🧠 Rules-to-memorise card for the question's topic, in the same look (hook, tiles,
 // diagram, scannable rule). The rule whose words best match the question's explanation comes first; the topic's other rules
 // are one-line hooks underneath. Falls back to the old topics.js rule card when no rule has the topic.
@@ -2542,7 +2561,7 @@ function vsDrill(){
 document.addEventListener('keydown',e=>{ if(view!=='words'||wbTab!=='practice'||!vsq||!vsq.res) return; if(e.key==='Enter'&&e.target.id!=='vsnext'){ const b=document.getElementById('vsnext'); if(b){ e.preventDefault(); b.click(); } } });
 function vsDueCount(){ return vsWith('n',()=>vsCounts().due)+vsWith('v',()=>vsCounts().due)+vsWith('a',()=>vsCounts().due); }
 window.SLE_VS_TEST={vsOk,vsAdjs,vsSentence,vsSpec,vsQueueNew,vsCounts,vsAnswer,myNouns,enNoun,enAdj,vsStart,vsDay,vsLevel,vsMigrate,openVS,NA,S:()=>S,open:()=>{wbTab='practice'; go('words');},vvSentence,vvEnglish,vvQueue,vvConj,vvEn,mode:m=>{vsMode=m;},VV_T,vsDrill,vsView,vsq:()=>vsq}; // for headless tests
-window.SLE_RULE_T={rulesFor,rmFeedback,BANK};
+window.SLE_RULE_T={rulesFor,rmFeedback,BANK,askPrompt};
 window.SLE_VA_T={vaNouns,vaSpec,vaSentence,vaOk,vaQueue,myAdjs,tmDays,tmToggle,tmAuto,goalInfo,planMin,PLAN}; // for headless tests
 
 // ===== ▶ Today's session: sized to the day's planned self-study time (2026-12-19; was a fixed 20–30 min) =====
