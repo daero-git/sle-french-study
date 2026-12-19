@@ -237,7 +237,17 @@ a.gl{color:var(--link);text-decoration:underline dotted;text-underline-offset:3p
 .tmbtn.on{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:700}
 @media (prefers-color-scheme:dark){.tmbtn.on{color:#10151c}}
 .tmc .tmbig{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
-.tmbar{fill:var(--vp1)}.tmbar.hov{opacity:.65}.tmhit{fill:transparent}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.calh{font-size:12px;color:var(--muted);text-align:center;padding-bottom:2px}
+.calc{border:1px solid var(--line);border-radius:6px;padding:4px 6px;min-height:58px;font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
+.calx{border:none}.calfut{opacity:.45}.caltoday{outline:2px solid var(--accent);outline-offset:-1px}
+.cald{font-weight:700}.calt{font-weight:700}.calxp{color:var(--muted)}
+.cs1{background:color-mix(in srgb,var(--vp1) 12%,var(--card))}.cs2{background:color-mix(in srgb,var(--vp1) 22%,var(--card))}
+.cs3{background:color-mix(in srgb,var(--vp1) 34%,var(--card))}.cs4{background:color-mix(in srgb,var(--vp1) 46%,var(--card))}
+.cs3 .calxp,.cs4 .calxp{color:var(--ink)}
+.calleg{gap:10px;margin-top:6px;align-items:center}.calleg i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-2px;margin-right:4px}
+.caltut{display:block;font-size:11px;color:var(--muted);cursor:pointer;white-space:nowrap;margin-top:2px}.caltut input{margin:0 2px 0 0;vertical-align:-2px}.cs3 .caltut,.cs4 .caltut{color:var(--ink)}
+@media (max-width:600px){.calc{min-height:48px;padding:3px;font-size:11px}}
 .tmsess{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 </style>
 </head>

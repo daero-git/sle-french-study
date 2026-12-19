@@ -64,7 +64,8 @@ function mergeS(a,b){
   for(const K of ['vs','vv','va']) if(a[K]||b[K]){ const A=a[K]||{}, B=b[K]||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const m=o[K]={...nw,w:{...(B.w||{})}}; for(const [k,r] of Object.entries(A.w||{})) if(!m.w[k]||(r.t||0)>=(m.w[k].t||0)) m.w[k]=r;
     m.days={...(B.days||{})}; for(const [k,n] of Object.entries(A.days||{})) m.days[k]=Math.max(n,m.days[k]||0); m.en={...(B.en||{}),...(A.en||{})}; m.aen={...(B.aen||{}),...(A.aen||{})}; }
   if(a.tm||b.tm){ const A=a.tm||{}, B=b.tm||{}; const nw=(A.t||0)>=(B.t||0)?A:B; const sm=new Map(); for(const x of [...(B.s||[]),...(A.s||[])]) sm.set(x[0],x);
-    const del={...(B.del||{}),...(A.del||{})}; o.tm={on:nw.on||null,t:nw.t,del,s:[...sm.values()].filter(x=>!del[x[0]]).sort((x,y)=>x[0]-y[0])}; }
+    const del={...(B.del||{}),...(A.del||{})}; const tu={...(B.tutor||{})}; for(const [k,v] of Object.entries(A.tutor||{})) if(!tu[k]||(v.t||0)>=(tu[k].t||0)) tu[k]=v;
+    o.tm={on:nw.on||null,t:nw.t,del,tutor:tu,s:[...sm.values()].filter(x=>!del[x[0]]).sort((x,y)=>x[0]-y[0])}; }
   if(a.na||b.na) o.na=(a.na&&b.na)?((a.na.t||0)>=(b.na.t||0)?a.na:b.na):(a.na||b.na);
   if(a.sess||b.sess){ const A=a.sess||{}, B=b.sess||{}; o.sess=A.day===B.day?{day:A.day,done:{...(B.done||{}),...(A.done||{})}}:((A.day||'')>(B.day||'')?A:B); }
   o.lookups=[...new Set([...(a.lookups||[]),...(b.lookups||[])])].slice(0,60);
@@ -783,8 +784,8 @@ function gameStats(){
   // streak: consecutive days with 10+ answers, ending today (or yesterday if today isn't done yet)
   let streak=0, d=new Date(); if((cnt[dayKey(d)]||0)<10) d.setDate(d.getDate()-1);
   while((cnt[dayKey(d)]||0)>=10){streak++;d.setDate(d.getDate()-1);}
-  const bonus=streak*25;
-  return {xp,vocab,bonus,total:xp.reading+xp.written+vocab+bonus,today:perDay[dayKey(Date.now())]||0,streak,answers:total,fastOk,perDay};
+  const bonus=streak*25, tutor=Object.values(((S.tm||{}).tutor)||{}).filter(v=>v.on).length*TUTOR_XP;
+  return {xp,vocab,bonus,tutor,total:xp.reading+xp.written+vocab+bonus+tutor,today:xpDays()[tmKey(Date.now())]||0,streak,answers:total,fastOk,perDay};
 }
 // The level you have DEMONSTRATED: honest first-try accuracy (20+ new B/C questions) or a timed test in the last 30 days.
 function demonstrated(test){
@@ -830,7 +831,7 @@ function questCard(){
     <div class="small" style="margin:8px 0 2px">Today: <b>${G.today}</b> / ${g.daily} XP</div><div class="bar"><i style="width:${pct(Math.min(1,G.today/g.daily))}%;background:var(--ok)"></i></div>
     ${row('reading')}${row('written')}
     <details style="margin-top:8px"><summary class="small">How XP and levels work · badges · change your levels</summary>
-     <ul class="small"><li><b>XP:</b> first-try correct = 10 (A), 15 (B), 20 (C) +5 if within the real test's pace · a review answered correctly a day or more later = 8 · any other answer = 1–2 (effort counts) · half XP if you opened the English first · timed test = 100 + 2 per point (+100 at your goal level) · word bank = 3 per word · Vocabulary / Spelling = 2 per word per right day, +20 when known · streak bonus = 25 per day (10+ answers a day).</li>
+     <ul class="small"><li><b>XP:</b> first-try correct = 10 (A), 15 (B), 20 (C) +5 if within the real test's pace · a review answered correctly a day or more later = 8 · any other answer = 1–2 (effort counts) · half XP if you opened the English first · timed test = 100 + 2 per point (+100 at your goal level) · word bank = 3 per word · Vocabulary / Spelling = 2 per word per right day, +20 when known · streak bonus = 25 per day (10+ answers a day) · 🎓 tutor session ticked in the calendar = 150.</li>
      <li><b>Levels:</b> each step needs ${XP_STEP} XP <i>and</i> proof: first-try accuracy on new questions, or a recent timed test, at that step's cut-off. Your level never drops. A1–C1 are this app's half-steps between the official SLE cut-offs (A ${pct(REAL.reading.A)}%, B ${pct(REAL.reading.B)}%, C ${pct(REAL.reading.C)}% in reading), not official levels.</li></ul>
      <div class="badges">${B.map(([i,n,ok])=>`<span class="bdg ${ok?'on':''}" title="${ok?'Earned':'Not yet'}">${i} ${esc(n)}</span>`).join('')}</div>
      <div class="row small" style="margin-top:8px">${['reading','written'].map(t=>`<span>${t==='reading'?'Reading':'Written'}: start <select data-gs="${t}">${RANKS.slice(1).map(k=>`<option ${g.start[t]===k?'selected':''}>${k}</option>`).join('')}</select> goal <select data-gg="${t}">${RANKS.slice(1).map(k=>`<option ${g.goal[t]===k?'selected':''}>${k}</option>`).join('')}</select></span>`).join(' ')}
@@ -926,12 +927,16 @@ function bindProgress(){
 // Start / stop from the header button. Sessions are saved as [start, end] in S.tm.s (merged on sync/import; deleted
 // sessions are kept as S.tm.del[start] so a sync doesn't bring them back). A running timer survives a reload (S.tm.on).
 // Time per day is split at midnight. The Dashboard card shows today, the last 7 days, the daily average and a 30-day chart.
-S.tm=S.tm||{}; S.tm.s=S.tm.s||[]; S.tm.del=S.tm.del||{}; S.tm.on=S.tm.on||null;
+S.tm=S.tm||{}; S.tm.s=S.tm.s||[]; S.tm.tutor=S.tm.tutor||{}; S.tm.del=S.tm.del||{}; S.tm.on=S.tm.on||null;
 let tmH=null;
+// 🎓 Tutor sessions (2026-12-19): a checkbox on each day of the calendar. S.tm.tutor[YYYY-MM-DD] = {on:1|0, t}. Adds 2 h and TUTOR_XP.
+const TUTOR_MS=2*3600e3, TUTOR_XP=150;
 const tmKey=t=>{const d=new Date(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
 const tmMid=(t,k)=>{const d=new Date(t); return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(k||0)).getTime();};
 function tmDays(){ const acc={}; const add=(a,b)=>{ while(a<b){ const e=Math.min(b,tmMid(a,1)), k=tmKey(a); acc[k]=(acc[k]||0)+e-a; a=e; } };
-  for(const [a,b] of S.tm.s) add(a,b); if(S.tm.on) add(S.tm.on,Date.now()); return acc; }
+  for(const [a,b] of S.tm.s) add(a,b); if(S.tm.on) add(S.tm.on,Date.now());
+  for(const [k,v] of Object.entries(S.tm.tutor)) if(v.on) acc[k]=(acc[k]||0)+TUTOR_MS;   // 🎓 tutor sessions ticked in the calendar
+  return acc; }
 function tmFmt(ms){ const m=Math.floor(ms/60000); return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0'); }
 function tmClock(ms){ const s=Math.floor(ms/1000), h=Math.floor(s/3600), m=Math.floor(s/60)%60, x=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0'); }
 const tmHm=t=>new Date(t).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
@@ -958,26 +963,15 @@ function tmCard(){
   const first=Object.keys(D).sort()[0], since=first?L30.findIndex(x=>x.k>=first):-1, used=since<0?[]:L30.slice(since), avg=used.length?used.reduce((a,x)=>a+x.ms,0)/used.length:0;
   let streak=0; for(let i=L30.length-1;i>=0;i--){ if(L30[i].ms>=60000) streak++; else if(i<L30.length-1) break; }   // today doesn't break it yet
   const btn=`<button class="btn${S.tm.on?' secondary':''}" data-tm="go">${S.tm.on?'⏸ Stop the timer':'⏱ Start the timer'}</button>`;
-  const head=`<div class="row"><h2 style="margin:0;margin-right:auto">⏱ Study time</h2>${btn}</div>`;
-  if(!S.tm.s.length&&!S.tm.on) return `<div class="card tmc">${head}<p class="small muted">Press <b>⏱ Start timer</b> (top of every page) when you begin French practice, and press it again when you stop. Your time per day shows up here. <button class="chip" data-tm="add">+ Add time by hand</button></p></div>`;
+  const head=`<div class="row"><h2 style="margin:0;margin-right:auto">⏱ Study time & XP</h2>${btn}</div>`;
+  if(!S.tm.s.length&&!S.tm.on) return `<div class="card tmc">${head}<p class="small muted">Press <b>⏱ Start timer</b> (top of every page) when you begin French practice, and press it again when you stop. Your time per day shows up in the calendar. <button class="chip" data-tm="add">+ Add time by hand</button></p>${calView()}</div>`;
   const stat=(v,l,id)=>`<div><div class="tmbig"${id?` id="${id}"`:''}>${v}</div><div class="small muted">${l}</div></div>`;
-  // 30-day bar chart: one series (minutes per day), so one colour and no legend
-  const W=640,H=150,ml=34,mr=8,mt=8,mb=22, n=L30.length, slot=(W-ml-mr)/n, bw=slot-2, mx=Math.max(10,...L30.map(x=>x.ms/60000));
-  const step=mx<=20?5:mx<=60?15:mx<=120?30:60, top=Math.ceil(mx/step)*step, Y=v=>mt+(H-mt-mb)*(1-v/top);
-  let g=''; for(let v=0;v<=top;v+=step) g+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" class="vpg"/><text x="${ml-6}" y="${Y(v)+3.5}" text-anchor="end" class="vpt">${v}</text>`;
-  const bar=(x,y0,y1)=>{ const h=y0-y1, r=Math.min(4,h,bw/2); return `M${x} ${y0}V${y1+r}Q${x} ${y1} ${x+r} ${y1}H${x+bw-r}Q${x+bw} ${y1} ${x+bw} ${y1+r}V${y0}Z`; };
-  let bars='', xl=''; L30.forEach((x,i)=>{ const X=ml+i*slot+1, m=x.ms/60000;
-    if(m>0) bars+=`<path d="${bar(X,Y(0),Math.min(Y(0)-1,Y(m)))}" class="tmbar" data-i="${i}"/>`;
-    bars+=`<rect x="${X-1}" y="${mt}" width="${slot}" height="${H-mt-mb}" class="tmhit" data-i="${i}"/>`;
-    if(i===n-1||(n-1-i)%7===0) xl+=`<text x="${X+bw/2}" y="${H-6}" text-anchor="middle" class="vpt">${i===n-1?'today':new Date(x.d).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</text>`; });
   const sess=S.tm.s.map((x,i)=>[x,i]).filter(([x])=>tmKey(x[0])===tmKey(now)||tmKey(x[1])===tmKey(now));
   const chips=sess.map(([x])=>`<span class="chip" style="cursor:default">${tmHm(x[0])}–${tmHm(x[1])} · ${tmFmt(x[1]-x[0])} <button class="chip" data-tmdel="${x[0]}" title="Delete this session" style="padding:0 6px">✕</button></span>`).join('')+(S.tm.on?`<span class="chip on" style="cursor:default">${tmHm(S.tm.on)}– now (running)</span>`:'');
-  const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th></tr>${[...L30].reverse().map(x=>`<tr><td>${tmDate(x.d)}</td><td>${x.ms?tmFmt(x.ms):'–'}</td></tr>`).join('')}</table></details>`;
+  const cal=calView();
   return `<div class="card tmc">${head}
     <div class="row" style="margin:10px 0;gap:28px">${stat(tmFmt(today),'today','tmnow')}${stat(tmFmt(w7),'last 7 days')}${stat(tmFmt(avg),`a day on average (${used.length<30?'since you started':'last 30 days'})`)}${stat(streak,`day${streak===1?'':'s'} in a row`)}</div>
-    <div class="vpwrap"><svg viewBox="0 0 ${W} ${H}" class="vpsvg" role="img" aria-label="Minutes of French practice per day, last 30 days">${g}${bars}${xl}</svg><div id="tmtip" class="vptip" hidden></div></div>
-    <div class="small muted">Minutes per day, last 30 days.</div>
-    <div class="small" style="margin-top:8px"><b>Today's sessions:</b><div class="tmsess">${chips||'<span class="muted">none yet</span>'}<button class="chip" data-tm="add">+ Add time by hand</button></div></div>${tbl}</div>`;
+    <div class="small" style="margin-bottom:10px"><b>Today's sessions:</b><div class="tmsess">${chips||'<span class="muted">none yet</span>'}<button class="chip" data-tm="add">+ Add time by hand</button></div></div>${cal}</div>`;
 }
 function bindTm(){
   $app.querySelectorAll('[data-tm]').forEach(b=>b.onclick=()=>{ if(b.dataset.tm==='go') return tmToggle();
@@ -985,11 +979,39 @@ function bindTm(){
     const end=Date.now(), st=Math.max(tmMid(end),end-m*60000); S.tm.s.push([st,end]); S.tm.s.sort((a,b)=>a[0]-b[0]); tmSave(); tmUpd(); render(); });
   $app.querySelectorAll('[data-tmdel]').forEach(b=>b.onclick=()=>{ const st=+b.dataset.tmdel, x=S.tm.s.find(y=>y[0]===st); if(!x||!confirm(`Delete the session ${tmHm(x[0])}–${tmHm(x[1])} (${tmFmt(x[1]-x[0])})?`)) return;
     S.tm.s=S.tm.s.filter(y=>y[0]!==st); S.tm.del[st]=Date.now(); tmSave(); tmUpd(); render(); });
-  const tip=document.getElementById('tmtip'); if(!tip) return; const L=tmSeries(30), svg=tip.previousElementSibling;
-  $app.querySelectorAll('.tmhit').forEach(h=>{ const i=+h.dataset.i, show=()=>{ const b=svg.getBoundingClientRect(), hb=h.getBoundingClientRect();
-      $app.querySelectorAll('.tmbar').forEach(p=>p.classList.toggle('hov',+p.dataset.i===i));
-      tip.hidden=false; tip.innerHTML=`<b>${tmDate(L[i].d)}</b><div>${L[i].ms?tmFmt(L[i].ms):'no practice timed'}</div>`; tip.style.left=Math.min(b.width-140,Math.max(0,hb.left-b.left+hb.width))+'px'; };
-    h.onmouseenter=show; h.ontouchstart=show; h.onmouseleave=()=>{ tip.hidden=true; $app.querySelectorAll('.tmbar').forEach(p=>p.classList.remove('hov')); }; });
+  $app.querySelectorAll('[data-tut]').forEach(c=>c.onchange=()=>{ S.tm.tutor[c.dataset.tut]={on:c.checked?1:0,t:Date.now()}; tmSave(); tmUpd(); toast(c.checked?`🎓 Tutor session added: +2 h, +${TUTOR_XP} XP`:'🎓 Tutor session removed'); render(); });
+  $app.querySelectorAll('[data-calm]').forEach(b=>b.onclick=()=>{ calM=Math.min(0,calM+(+b.dataset.calm)); render(); });
+}
+// ---------- 📅 Calendar: time + XP for each day (added 2026-12-19) ----------
+// XP per day = every XP with a date: questions (xpForAnswer), timed tests, ✍ Vocabulary / Spelling (2 per word per right day,
+// +20 when known) and words saved (3 each). Flashcard boxes and the streak bonus have no date, so they count in the total only.
+function xpDays(){ const D={}, add=(t,x)=>{ if(!t||!x) return; const k=tmKey(t); D[k]=(D[k]||0)+x; };
+  for(const [id,h] of Object.entries(S.ans)){ const q=byId[id]; if(q) h.forEach((a,i)=>add(a.t,xpForAnswer(q,h,i))); }
+  for(const e of S.exams) add(e.t,xpForExam(e));
+  for(const e of S.words) add(e.t,3);
+  for(const [k,v] of Object.entries(((S.tm||{}).tutor)||{})) if(v.on) D[k]=(D[k]||0)+TUTOR_XP;
+  for(const K of ['vs','vv','va']) for(const r of Object.values((S[K]||{}).w||{})){ (r.h||[]).forEach((x,i,H)=>{ if(x.ok&&(i===0||dayKey(H[i-1].t)!==dayKey(x.t))) add(x.t,2); }); if(r.known) add(r.known,20); }
+  return D; }
+let calM=0;   // months back from this one
+const calShade=ms=>{ const m=ms/60000; return m<=0?0:m<15?1:m<30?2:m<60?3:4; };
+const calTime=ms=>{ const m=Math.round(ms/60000); return m<60?m+'m':Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'); };
+function calView(){
+  const T=tmDays(), X=xpDays(), now=new Date(), first=new Date(now.getFullYear(),now.getMonth()+calM,1), y=first.getFullYear(), mo=first.getMonth();
+  const n=new Date(y,mo+1,0).getDate(), lead=first.getDay(), todayK=tmKey(Date.now()), cells=[];
+  let tt=0, tx=0, nd=0, ntu=0; const rows=[];
+  for(let i=0;i<lead;i++) cells.push('<div class="calc calx"></div>');
+  for(let d=1; d<=n; d++){ const t=new Date(y,mo,d).getTime(), k=tmKey(t), ms=T[k]||0, xp=X[k]||0, fut=k>todayK;
+    tt+=ms; tx+=xp; if(ms>=60000||xp) nd++; if((S.tm.tutor[k]||{}).on) ntu++; if(!fut) rows.push([t,ms,xp]);
+    const lbl=new Date(t).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+    const tut=(S.tm.tutor[k]||{}).on;
+    cells.push(`<div class="calc cs${calShade(ms)}${k===todayK?' caltoday':''}${fut?' calfut':''}" title="${lbl}: ${ms?tmFmt(ms):'no time logged'}${tut?' (incl. 2 h tutor session)':''} · ${xp} XP"><div class="cald">${d}</div>${fut?'':`<div class="calt">${ms>=60000?calTime(ms):'&nbsp;'}</div><div class="calxp">${xp?xp+' XP':'&nbsp;'}</div><label class="caltut" title="2-hour tutor session: adds 2 h and ${TUTOR_XP} XP"><input type="checkbox" data-tut="${k}" ${(S.tm.tutor[k]||{}).on?'checked':''}> 🎓 2h</label>`}</div>`); }
+  const wd=[...Array(7)].map((_,i)=>new Date(2024,0,7+i).toLocaleDateString(undefined,{weekday:'short'}));
+  const mname=first.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  const tbl=`<details class="small" style="margin-top:6px"><summary>Show as a table</summary><table><tr><th>Date</th><th>Time</th><th>XP</th></tr>${rows.reverse().map(([t,ms,xp])=>`<tr><td>${tmDate(t)}${(S.tm.tutor[tmKey(t)]||{}).on?' 🎓':''}</td><td>${ms?tmFmt(ms):'–'}</td><td>${xp||'–'}</td></tr>`).join('')}</table></details>`;
+  return `<div class="row" style="margin:4px 0 6px;align-items:center"><button class="chip" data-calm="-1" title="Previous month">‹</button><b style="min-width:9em;text-align:center">📅 ${mname}</b><button class="chip" data-calm="1" ${calM>=0?'disabled':''} title="Next month">›</button>
+    <span class="small muted" style="margin-left:auto">This month: <b>${tmFmt(tt)}</b> · <b>${tx}</b> XP · ${nd} day${nd===1?'':'s'} studied${ntu?` · 🎓 ${ntu} tutor session${ntu===1?'':'s'}`:''}</span></div>
+    <div class="cal">${wd.map(x=>`<div class="calh">${x}</div>`).join('')}${cells.join('')}</div>
+    <div class="row small muted calleg">Shading = time on the timer: <span><i class="cs0"></i>none</span><span><i class="cs1"></i>under 15 min</span><span><i class="cs2"></i>15–30</span><span><i class="cs3"></i>30–60</span><span><i class="cs4"></i>1 h+</span> · XP = everything earned that day · tick 🎓 2h on a day you had your tutor (+2 h, +${TUTOR_XP} XP)</div>${tbl}`;
 }
 // ---------- 🎯 Assessment priorities, tracked on the Dashboard (moved from the study guide 2026-12-16) ----------
 const READ_PRIO=[['inference','Inference: what the text implies'],['paraphrase','Paraphrase: the option that says the same thing'],['detail','Finding a detail'],['main-idea','Main idea vs secondary ideas'],['purpose','Purpose of the text'],['cloze','Cloze: connectors and vocabulary in context'],['vocab','Precise vocabulary']];
