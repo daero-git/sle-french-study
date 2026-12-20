@@ -2164,7 +2164,7 @@ function findItem(){
   if(!target.ans) target.ans=formFor(a,target.g,target.n);
   return {w:w1,a,T,...target};
 }
-// 📖 Gender rules panel in the ⚥ drill (Nick, 2026-12-20): endings + MORT DIGS PLUCK + traps, to look at before answering.
+// 📖 Gender rules panel in the ⚥ drill and the ✍ spelling drill for nouns/adjectives (Nick, 2026-12-20): endings + MORT DIGS PLUCK + traps, to look at before answering.
 // Open/closed is remembered on this device. After an answer, the ending that applies to the noun is highlighted.
 function genderRulesPanel(w){
   const row=w&&NA.endings.find(([e])=>w.endsWith(e)), hit=row&&row[0];
@@ -2547,8 +2547,10 @@ function vsDrill(){
        <div class="row" style="margin-top:8px"><button class="btn" id="vsnext">Next (Enter)</button><button class="btn secondary small" id="vsfix" title="Change the English shown for this noun or adjective">✎ Fix the English</button><button class="btn secondary small" id="vsopen">${M.openLabel}</button></div></div>`
      :`<div class="row vsacc">${'é è ê à â ç î ï ô û ù ë œ'.split(' ').map(ch=>`<button class="chip" data-ch="${ch}" tabindex="-1">${ch}</button>`).join('')}</div>
        <div class="row" style="margin-top:10px"><button class="btn secondary" id="vshint" title="Show the next letter (counts as a miss)">? Hint</button><span style="margin-left:auto"></span><button class="btn" id="vsshow">Show me</button></div>`}
+    ${vsMode!=='v'?genderRulesPanel(q.res&&vsMode==='n'?w:null):''}
     <p class="small muted" style="margin-top:10px">${q.pos+1} / ${q.items.length} · ${q.right} right first time</p></div>`;
   bindWbTabs();
+  const gr=document.getElementById('grules'); if(gr) gr.ontoggle=()=>{ localStorage.setItem('sleGRules',gr.open?'1':'0'); const i=document.getElementById('vsin'); if(i) i.focus(); };
   document.getElementById('vsend').onclick=()=>{ vsq=null; vsView(); };
   // Level 3 and known words (2026-12-19, Nick's rule): any wrong letter typed on the way counts as a miss, even if fixed
   const finish=(ok,typed)=>{ const looked=ok&&q.hinted, slip=ok&&!q.hinted&&q.fix&&lv>=3; ok=ok&&!q.hinted&&!slip; const a=vsAnswer(w,ok,q.fix); q.res={ok,looked,slip,first:a.first,msg:a.msg,typed}; if(a.first){ q.firsts=(q.firsts||0)+1; if(ok) q.right++; }
