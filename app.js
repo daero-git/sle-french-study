@@ -2164,6 +2164,21 @@ function findItem(){
   if(!target.ans) target.ans=formFor(a,target.g,target.n);
   return {w:w1,a,T,...target};
 }
+// 📖 Gender rules panel in the ⚥ drill (Nick, 2026-12-20): endings + MORT DIGS PLUCK + traps, to look at before answering.
+// Open/closed is remembered on this device. After an answer, the ending that applies to the noun is highlighted.
+function genderRulesPanel(w){
+  const row=w&&NA.endings.find(([e])=>w.endsWith(e)), hit=row&&row[0];
+  const list=g=>NA.endings.filter(r=>r[1]===g).map(([e,,...ex])=>{ const xs=[...new Set(ex)];
+    return `<li${e===hit?' class="grhit"':''}><b>-${esc(e)}</b>${xs.length?` <span class="muted">(except ${xs.map(x=>esc(defArt(x,g==='f'?'m':'f')+x)).join(', ')})</span>`:''}</li>`; }).join('');
+  const open=localStorage.getItem('sleGRules')==='1';
+  return `<details class="grules" id="grules"${open?' open':''}><summary>📖 Gender rules (endings · MORT DIGS PLUCK)</summary>
+    <div class="grcols"><div><p><span class="nag gf">f.</span> <b>Usually feminine</b></p><ul>${list('f')}</ul><p class="small">Also a <b>double consonant + e</b>: -elle, -ille, -ette, -esse, -enne (la famille, la tablette).</p></div>
+    <div><p><span class="nag gm">m.</span> <b>Usually masculine</b></p><ul>${list('m')}</ul></div></div>
+    <p class="small"><b>MORT DIGS PLUCK:</b> a noun that ends in one of the letters <b>M O R T D I G S P L U C K</b> is usually masculine (le parfum, le vélo, le pouvoir, le contrat, le standard, le suivi, le pays, le personnel, le début, le parc). Endings in the lists above win over it (la fin, la façon).</p>
+    <p class="small"><b>Ends in -e?</b> Leans feminine, but check the lists: -age, -isme, -ème, -phone are masculine.</p>
+    <p class="small"><b>Traps to memorise:</b> <b>un</b> exemple, <b>le</b> formulaire, <b>le</b> système, <b>le</b> programme, <b>le</b> modèle, <b>le</b> groupe, <b>le</b> musée, <b>la</b> page, <b>la</b> plage, <b>l'</b>image (f.), <b>la</b> fin, <b>la</b> main, <b>la</b> maison, <b>la</b> raison, <b>l'</b>eau (f.).</p>
+    <p class="small muted">Rules give you the usual gender, not certainty: learn each noun with its adjectives (🏷 Nouns).</p></details>`;
+}
 function naDrillView(){
   const d=naDrill=naDrill||newDrill(naTab);
   if(d.i>=d.n&&d.sess&&!d.sessMarked){ d.sessMarked=1; sessDone(d.sess); }
@@ -2175,7 +2190,7 @@ function naDrillView(){
   const intro={gender:'Le or la? Pick the gender, then look at the adjectives that agree with it.',spell:'Type the adjective in the right form. Accents count: spelling is part of the test.',find:'Step 1: click the noun the blank adjective describes. Step 2: type the adjective in the right form.'}[d.k];
   let body='';
   if(d.k==='gender'){
-    body=`<div class="naq"><span class="nabig">${esc(it.w)}</span> <span class="muted">· ${esc(I.en||'')}</span></div>
+    body=genderRulesPanel(d.res?it.w:null)+`<div class="naq"><span class="nabig">${esc(it.w)}</span> <span class="muted">· ${esc(I.en||'')}</span></div>
       ${d.res?'':`<div class="row"><button class="btn" data-ng="m">le / un (masculine)</button><button class="btn" data-ng="f">la / une (feminine)</button></div>`}`;
   } else if(d.k==='spell'){
     body=`<div class="naq">${d.res?it.full:it.html} <span class="muted">(${esc(it.a)})</span></div><div class="small muted">${esc(it.w)}: ${esc(I.en||'')}</div>
@@ -2195,6 +2210,7 @@ function naDrillView(){
       <div class="row"><button class="btn" id="nanext">Next (Enter)</button><button class="btn secondary small" id="naopen">🏷 See all its adjectives</button></div></div>`; }
   $app.innerHTML=naTabs()+`<div class="card"><div class="row"><h2 style="margin:0;margin-right:auto">${{gender:'⚥ Gender',spell:'✏ Spelling',find:'🔍 Find the noun'}[d.k]} · ${d.i+1}/${d.n}</h2><span class="small muted">${d.right} right</span></div><p class="small muted">${intro}</p>${body}${fb}</div>`;
   bindNA();
+  const gr=document.getElementById('grules'); if(gr) gr.ontoggle=()=>localStorage.setItem('sleGRules',gr.open?'1':'0');
   const next=()=>{d.i++; d.item=null; naDrillView(); const a=document.getElementById('naans'); if(a)a.focus();};
   const nb=document.getElementById('nanext'); if(nb){ nb.onclick=next; nb.focus(); document.getElementById('naopen').onclick=()=>{naTab='nouns';naSel=it.w;naDrill=null;nounsView();}; }
   const finish=(ok,msg,noun)=>{ d.res={ok,msg}; if(ok)d.right++; naRecord(d.k,ok,noun); naDrillView(); };
